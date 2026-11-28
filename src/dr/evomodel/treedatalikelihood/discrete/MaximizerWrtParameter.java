@@ -1391,7 +1391,16 @@ public class MaximizerWrtParameter implements Reportable {
                     result[i] = -result[i];
                 }
             }
-            lastFiniteValue = value;
+            if (allFinite(result)) {
+                lastFiniteValue = value;
+            } else {
+                // a finite value with a non-finite gradient (e.g. relaxed-clock rates near 0, or a ratio rounded to
+                // exactly 1): handled as a non-finite evaluation, so that L-BFGS steps back instead of taking NaN in
+                lastEvaluationNonFinite = true;
+                ++nonFiniteEvaluations;
+                value = NON_FINITE_PENALTY * (1.0 + Math.abs(lastFiniteValue));
+                result = new double[point.length];
+            }
         }
 
         if (heldCoordinates != null) {

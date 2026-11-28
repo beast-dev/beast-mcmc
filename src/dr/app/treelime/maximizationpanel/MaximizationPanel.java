@@ -68,6 +68,7 @@ public class MaximizationPanel extends TreeLimePanel {
     private final WholeNumberField iterationsField = new WholeNumberField(1, Integer.MAX_VALUE);
     private final JTextField maxRunTimeField = new JTextField(10);
     private final WholeNumberField maxEvaluationsField = new WholeNumberField(0, Integer.MAX_VALUE);
+    private final WholeNumberField restartCheckField = new WholeNumberField(0, 100);
     private final JComboBox<GradientMode> gradientModeCombo = new JComboBox<GradientMode>(GradientMode.values());
     private final JComboBox<StepSize> stepSizeCombo = new JComboBox<StepSize>(StepSize.values());
     private final JCheckBox printToScreenCheck = new JCheckBox("Print each iteration to the screen");
@@ -137,6 +138,20 @@ public class MaximizationPanel extends TreeLimePanel {
             Integer value = maxEvaluationsField.getValue();
             if (value != null && value >= 0) {
                 maximization().maxEvaluations = value;
+            }
+        });
+
+        restartCheckField.setColumns(4);
+        restartCheckField.setBorder(new EmptyBorder(FIELD_INSETS));
+        restartCheckField.setToolTipText("<html>After the maximizer stops, restart it this many times from where it " +
+                "stopped, each a fresh L-BFGS run.<br>At an optimum each restart stops after its first iteration; " +
+                "one that runs on shows the first run had not converged.<br>0 for none (default " +
+                MaximizationOptions.DEFAULT_RESTART_CHECK + ").</html>");
+        optionsPanel.addComponentWithLabel("Restart check:", restartCheckField);
+        onEdit(restartCheckField, () -> {
+            Integer value = restartCheckField.getValue();
+            if (value != null && value >= 0) {
+                maximization().setRestartCheck(value);
             }
         });
 
@@ -352,6 +367,7 @@ public class MaximizationPanel extends TreeLimePanel {
         iterationsField.setValue(maximization.nIterations);
         maxRunTimeField.setText(maximization.maxRunTime);
         maxEvaluationsField.setValue((int) maximization.maxEvaluations);
+        restartCheckField.setValue(maximization.getRestartCheck());
         gradientModeCombo.setSelectedItem(maximization.getGradientMode());
         stepSizeCombo.setSelectedItem(maximization.stepSize);
         stepSizeCombo.setEnabled(!maximization.isAnalytic());

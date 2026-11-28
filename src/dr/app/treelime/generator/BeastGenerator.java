@@ -957,78 +957,8 @@ public class BeastGenerator extends Generator {
             writeGradientBlocks(parameters, terms, frequencies, heightPlans, objective, writer);
         }
 
-        List<Attribute> attributes = new ArrayList<Attribute>();
-        attributes.add(new Attribute.Default<String>(XMLParser.ID, MAXIMIZER));
-        if (searching) {
-            // the search runs it: at the start, on a new best and at the end
-            attributes.add(new Attribute.Default<Boolean>("maximizeOnParse", false));
-        }
-        attributes.add(new Attribute.Default<Integer>("nIterations", Math.max(1, maximization.nIterations)));
-        if (!maximization.maxRunTime.isEmpty()) {
-            attributes.add(new Attribute.Default<String>("maxRunTime", maximization.maxRunTime));
-        }
-        if (maximization.maxEvaluations > 0) {
-            attributes.add(new Attribute.Default<Long>("maxEvaluations", maximization.maxEvaluations));
-        }
-        attributes.add(new Attribute.Default<Boolean>("startAtCurrentState", true));
-        attributes.add(new Attribute.Default<Boolean>("printToScreen", maximization.printToScreen));
-        attributes.add(new Attribute.Default<Boolean>("includeJacobian", false));
-        // a line search that fails far from the optimum (e.g. from a poor starting tree) restarts from the best point
-        attributes.add(new Attribute.Default<Integer>("lineSearchRestarts", 5));
-        // also stop when the density has stopped improving: zero-length branches (a node ratio running to 1) leave a
-        // plateau where the gradient norm test may never pass
-        attributes.add(new Attribute.Default<Integer>("past", 10));
-        attributes.add(new Attribute.Default<Double>("delta", 1E-8));
-        if (!maximization.isAnalytic()) {
-            attributes.add(new Attribute.Default<String>("numericStepSize", maximization.stepSize.getName()));
-        }
-        writer.writeOpenTag("maximizeWrtParameter", attributes);
-
-        if (maximization.isAnalytic()) {
-            writer.writeOpenTag("objective");
-            writeDensityRef(objective.getDensityId(), writer);
-            writer.writeCloseTag("objective");
-            writer.writeIDref("compoundGradient", MAXIMIZER_GRADIENT);
-        } else {
-            writer.writeOpenTag("densityWrtParameter");
-            writeDensityRef(objective.getDensityId(), writer);
-            writer.writeIDref(CompoundParameterParser.COMPOUND_PARAMETER, OPTIMIZED_PARAMETERS);
-            writer.writeCloseTag("densityWrtParameter");
-        }
-
-        // the transforms in the order of the gradient blocks: the other parameters, the frequencies (stick-breaking),
-        // then each tree's node heights
-        boolean multivariate = !heightPlans.isEmpty() || !frequencies.isEmpty();
-        if (multivariate) {
-            writer.writeOpenTag("multivariateCompoundTransform");
-        }
-        if (!parameters.isEmpty()) {
-            writeCompoundTransform(parameters, writer);
-        }
-        for (Parameter parameter : frequencies) {
-            writer.writeTag(UNIT_SIMPLEX_TRANSFORM, new Attribute.Default<Integer>("dimension",
-                    parameter.getOptions() instanceof PartitionSubstitutionModel ?
-                            ((PartitionSubstitutionModel) parameter.getOptions()).getDataType().getStateCount() : 4), true);
-        }
-        for (PartitionTreeModel tree : heightPlans.keySet()) {
-            writer.writeIDref("nodeHeightTransform", tree.getPrefix() + NODE_HEIGHT_TRANSFORM);
-        }
-        if (multivariate) {
-            writer.writeCloseTag("multivariateCompoundTransform");
-        }
-
-        // e.g. a gamma shape whose optimum lies at 0: held at its bound instead of chased down a plateau
-        for (Parameter parameter : parameters) {
-            Double bound = maximization.getLowerBound(parameter);
-            if (bound != null) {
-                writer.writeOpenTag("holdAtLowerBound", new Attribute.Default<Double>("value", bound));
-                writer.writeIDref(ParameterParser.PARAMETER, parameter.getName());
-                writer.writeCloseTag("holdAtLowerBound");
-            }
-        }
-
-        writer.writeCloseTag("maximizeWrtParameter");
-        writer.writeText("");
+        // the search runs it: at the start, on a new best and at the end
+        writeMaximizerElement(MAXIMIZER, !searching, 10, objective, parameters, frequencies, heightPlans.keySet(), writer);
 
         if (searching) {
             writeTopologySearch(parameters, heightPlans.keySet().iterator().next(), writer);
@@ -1053,6 +983,124 @@ public class BeastGenerator extends Generator {
         List<Parameter> optimized = new ArrayList<Parameter>(parameters);
         optimized.addAll(frequencies);
         writeTimeTreeExport(optimized, heightPlans.keySet(), writer);
+
+        writeRestartCheck(objective, parameters, frequencies, heightPlans.keySet(), writer);
+    }
+
+    /**
+     * Write the restart check: MaximizationOptions.getRestartCheck() complete restarts of the maximizer, run one after
+     * another after the results are exported, each a fresh L-BFGS from where the previous run stopped
+     * (startAtCurrentState) with the maximizer's settings except past = 1, so that the relative-decrease test compares
+     * each iteration with the one before and can stop a restart after its first iteration (with the maximizer's
+     * past = 10 no restart could stop before its tenth). At an optimum every restart stops after its first iteration;
+     * one that runs on shows the maximizer had not converged, and the exported results are then from a point that is
+     * not the optimum. The restarts' reports go to <stem>.restartcheck.txt; they do not change the exported results.
+     */
+    private void writeRestartCheck(MaximizationOptions.Objective objective, List<Parameter> parameters,
+                                   List<Parameter> frequencies, java.util.Set<PartitionTreeModel> heightTrees,
+                                   XMLWriter writer) {
+        int restarts = options.maximizationOptions.getRestartCheck();
+        if (restarts <= 0) {
+            return;
+        }
+        writer.writeComment("Restart check: " + restarts + " complete restart(s) of the maximizer from where it " +
+                        "stopped, each a fresh L-BFGS with past = 1",
+                "At an optimum each stops after its first iteration; one that runs on shows the maximizer had not " +
+                        "converged. Their reports: " + options.fileNameStem + RESTART_CHECK_SUFFIX);
+        for (int k = 1; k <= restarts; k++) {
+            writeMaximizerElement(RESTART_CHECK + k, true, 1, objective, parameters, frequencies, heightTrees, writer);
+        }
+        writer.writeOpenTag(Report.REPORT, new Attribute.Default<String>(Report.FILENAME,
+                options.fileNameStem + RESTART_CHECK_SUFFIX));
+        for (int k = 1; k <= restarts; k++) {
+            writer.writeIDref("maximizeWrtParameter", RESTART_CHECK + k);
+        }
+        writer.writeCloseTag(Report.REPORT);
+        writer.writeText("");
+    }
+
+    /**
+     * Write one maximizeWrtParameter over the optimized parameters, the frequencies and the node heights: the
+     * maximizer itself, or a restart of it (writeRestartCheck).
+     *
+     * @param onParse whether it runs while the XML is parsed (false: the topology search runs it)
+     * @param past the period of the relative-decrease stopping test, in iterations
+     */
+    private void writeMaximizerElement(String id, boolean onParse, int past, MaximizationOptions.Objective objective,
+                                       List<Parameter> parameters, List<Parameter> frequencies,
+                                       java.util.Set<PartitionTreeModel> heightTrees, XMLWriter writer) {
+        MaximizationOptions maximization = options.maximizationOptions;
+        List<Attribute> attributes = new ArrayList<Attribute>();
+        attributes.add(new Attribute.Default<String>(XMLParser.ID, id));
+        if (!onParse) {
+            attributes.add(new Attribute.Default<Boolean>("maximizeOnParse", false));
+        }
+        attributes.add(new Attribute.Default<Integer>("nIterations", Math.max(1, maximization.nIterations)));
+        if (!maximization.maxRunTime.isEmpty()) {
+            attributes.add(new Attribute.Default<String>("maxRunTime", maximization.maxRunTime));
+        }
+        if (maximization.maxEvaluations > 0) {
+            attributes.add(new Attribute.Default<Long>("maxEvaluations", maximization.maxEvaluations));
+        }
+        attributes.add(new Attribute.Default<Boolean>("startAtCurrentState", true));
+        attributes.add(new Attribute.Default<Boolean>("printToScreen", maximization.printToScreen));
+        attributes.add(new Attribute.Default<Boolean>("includeJacobian", false));
+        // a line search that fails far from the optimum (e.g. from a poor starting tree) restarts from the best point
+        attributes.add(new Attribute.Default<Integer>("lineSearchRestarts", 5));
+        // also stop when the density has stopped improving: zero-length branches (a node ratio running to 1) leave a
+        // plateau where the gradient norm test may never pass
+        attributes.add(new Attribute.Default<Integer>("past", past));
+        attributes.add(new Attribute.Default<Double>("delta", 1E-8));
+        if (!maximization.isAnalytic()) {
+            attributes.add(new Attribute.Default<String>("numericStepSize", maximization.stepSize.getName()));
+        }
+        writer.writeOpenTag("maximizeWrtParameter", attributes);
+
+        if (maximization.isAnalytic()) {
+            writer.writeOpenTag("objective");
+            writeDensityRef(objective.getDensityId(), writer);
+            writer.writeCloseTag("objective");
+            writer.writeIDref("compoundGradient", MAXIMIZER_GRADIENT);
+        } else {
+            writer.writeOpenTag("densityWrtParameter");
+            writeDensityRef(objective.getDensityId(), writer);
+            writer.writeIDref(CompoundParameterParser.COMPOUND_PARAMETER, OPTIMIZED_PARAMETERS);
+            writer.writeCloseTag("densityWrtParameter");
+        }
+
+        // the transforms in the order of the gradient blocks: the other parameters, the frequencies (stick-breaking),
+        // then each tree's node heights
+        boolean multivariate = !heightTrees.isEmpty() || !frequencies.isEmpty();
+        if (multivariate) {
+            writer.writeOpenTag("multivariateCompoundTransform");
+        }
+        if (!parameters.isEmpty()) {
+            writeCompoundTransform(parameters, writer);
+        }
+        for (Parameter parameter : frequencies) {
+            writer.writeTag(UNIT_SIMPLEX_TRANSFORM, new Attribute.Default<Integer>("dimension",
+                    parameter.getOptions() instanceof PartitionSubstitutionModel ?
+                            ((PartitionSubstitutionModel) parameter.getOptions()).getDataType().getStateCount() : 4), true);
+        }
+        for (PartitionTreeModel tree : heightTrees) {
+            writer.writeIDref("nodeHeightTransform", tree.getPrefix() + NODE_HEIGHT_TRANSFORM);
+        }
+        if (multivariate) {
+            writer.writeCloseTag("multivariateCompoundTransform");
+        }
+
+        // e.g. a gamma shape whose optimum lies at 0: held at its bound instead of chased down a plateau
+        for (Parameter parameter : parameters) {
+            Double bound = maximization.getLowerBound(parameter);
+            if (bound != null) {
+                writer.writeOpenTag("holdAtLowerBound", new Attribute.Default<Double>("value", bound));
+                writer.writeIDref(ParameterParser.PARAMETER, parameter.getName());
+                writer.writeCloseTag("holdAtLowerBound");
+            }
+        }
+
+        writer.writeCloseTag("maximizeWrtParameter");
+        writer.writeText("");
     }
 
     /**
@@ -1760,6 +1808,9 @@ public class BeastGenerator extends Generator {
     public static final String MAXIMIZER_GRADIENT = "maximizerGradient";
     private static final String UNIT_SIMPLEX_TRANSFORM = "UnitSimplexTransform";
     public static final String MAXIMIZER = "maximizer";
+    // the restart check's maximizers are restartCheck1, restartCheck2, ...; their reports go to <stem> + the suffix
+    public static final String RESTART_CHECK = "restartCheck";
+    public static final String RESTART_CHECK_SUFFIX = ".restartcheck.txt";
     public static final String ROUND_MAXIMIZER = "roundMaximizer";
     public static final String TREE_SEARCH = "treeSearch";
     private static final String SEARCH_GRADIENT = "searchGradient";

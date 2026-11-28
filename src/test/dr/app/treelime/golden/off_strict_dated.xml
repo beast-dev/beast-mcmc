@@ -426,6 +426,52 @@
 			<strictClockBranchRates idref="branchRates"/>
 		</timeTree>
 	</timeTreeExport>
+
+	<!-- Restart check: 2 complete restart(s) of the maximizer from where it stopped, each a fresh L-BFGS with past = 1-->
+	<!-- At an optimum each stops after its first iteration; one that runs on shows the maximizer had not converged. Their reports: golden.restartcheck.txt-->
+	<maximizeWrtParameter id="restartCheck1" nIterations="1000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
+		<objective>
+			<joint idref="joint"/>
+		</objective>
+		<compoundGradient idref="maximizerGradient"/>
+		<multivariateCompoundTransform>
+			<compoundTransform>
+				<transform type="log">
+					<parameter idref="kappa"/>
+					<parameter idref="clock.rate"/>
+					<parameter idref="constant.popSize"/>
+				</transform>
+				<compoundParameter idref="optimizedParameters"/>
+			</compoundTransform>
+			<UnitSimplexTransform dimension="4"/>
+			<nodeHeightTransform idref="nodeHeightTransform"/>
+		</multivariateCompoundTransform>
+	</maximizeWrtParameter>
+	
+	<maximizeWrtParameter id="restartCheck2" nIterations="1000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
+		<objective>
+			<joint idref="joint"/>
+		</objective>
+		<compoundGradient idref="maximizerGradient"/>
+		<multivariateCompoundTransform>
+			<compoundTransform>
+				<transform type="log">
+					<parameter idref="kappa"/>
+					<parameter idref="clock.rate"/>
+					<parameter idref="constant.popSize"/>
+				</transform>
+				<compoundParameter idref="optimizedParameters"/>
+			</compoundTransform>
+			<UnitSimplexTransform dimension="4"/>
+			<nodeHeightTransform idref="nodeHeightTransform"/>
+		</multivariateCompoundTransform>
+	</maximizeWrtParameter>
+	
+	<report fileName="golden.restartcheck.txt">
+		<maximizeWrtParameter idref="restartCheck1"/>
+		<maximizeWrtParameter idref="restartCheck2"/>
+	</report>
+	
 	
 </beast>
 

@@ -148,6 +148,17 @@ public class MaximizationOptions implements Serializable {
     private Map<String, Double> upperBounds = new HashMap<String, Double>();
     // the topology search (plan 7); null in files saved before the setting existed
     private TopologySearchOptions topologySearch = new TopologySearchOptions();
+    // complete restarts of the maximizer from its endpoint, a convergence check: each starts a fresh L-BFGS from where
+    // the previous run stopped and, at an optimum, stops after its first iteration. Null in files saved before the
+    // setting existed (then the default)
+    private Integer restartCheck = DEFAULT_RESTART_CHECK;
+
+    /**
+     * The default number of restart-check runs. In the treetime_section study (2026-11-23) one restart from the
+     * endpoint ran on in 99 of 1440 certification starts; a second restart stopped after its first iteration in 97 of
+     * those 99.
+     */
+    public static final int DEFAULT_RESTART_CHECK = 2;
 
     /**
      * The gamma shape's default: its optimum often lies at 0, where L-BFGS chases a plateau (the discrete gamma tends
@@ -238,6 +249,23 @@ public class MaximizationOptions implements Serializable {
             topologySearch = new TopologySearchOptions();
         }
         return topologySearch;
+    }
+
+    /**
+     * @return how many complete restarts from the maximizer's endpoint check its convergence (0 for none)
+     */
+    public int getRestartCheck() {
+        return restartCheck != null ? restartCheck : DEFAULT_RESTART_CHECK;
+    }
+
+    /**
+     * @param restarts 0 for none
+     */
+    public void setRestartCheck(int restarts) {
+        if (restarts < 0) {
+            throw new IllegalArgumentException("restartCheck must be at least 0: " + restarts);
+        }
+        this.restartCheck = restarts;
     }
 
     public int getBootstrapJobs() {

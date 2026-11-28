@@ -990,7 +990,8 @@ public class BeastGenerator extends Generator {
     /**
      * Write the restart check: MaximizationOptions.getRestartCheck() complete restarts of the maximizer, run one after
      * another after the results are exported, each a fresh L-BFGS from where the previous run stopped
-     * (startAtCurrentState) with the maximizer's settings except past = 1, so that the relative-decrease test compares
+     * (startAtCurrentState) with past = 1, lineSearchRestarts 5 and delta 1e-8 and no epsilon or stall escapes (the
+     * maximizer's own stopping rule is the gradient test, MAXIMIZER_EPSILON), so that the relative-decrease test compares
      * each iteration with the one before and can stop a restart after its first iteration (with the maximizer's
      * past = 10 no restart could stop before its tenth). At an optimum every restart stops after its first iteration;
      * one that runs on shows the maximizer had not converged, and the exported results are then from a point that is
@@ -1045,12 +1046,26 @@ public class BeastGenerator extends Generator {
         attributes.add(new Attribute.Default<Boolean>("startAtCurrentState", true));
         attributes.add(new Attribute.Default<Boolean>("printToScreen", maximization.printToScreen));
         attributes.add(new Attribute.Default<Boolean>("includeJacobian", false));
-        // a line search that fails far from the optimum (e.g. from a poor starting tree) restarts from the best point
-        attributes.add(new Attribute.Default<Integer>("lineSearchRestarts", 5));
-        // also stop when the density has stopped improving: zero-length branches (a node ratio running to 1) leave a
-        // plateau where the gradient norm test may never pass
-        attributes.add(new Attribute.Default<Integer>("past", past));
-        attributes.add(new Attribute.Default<Double>("delta", 1E-8));
+        if (MAXIMIZER.equals(id)) {
+            // the maximizer stops on the gradient: |g| < MAXIMIZER_EPSILON * max(1, |x|) (lbfgs4j's epsilon test).
+            // The relative-decrease test is only a backstop (delta MAXIMIZER_DELTA): with delta 1e-8 it stopped on slow
+            // creep at |g| up to 0.6, up to 687 log-likelihood units short of the optimum (treetime_section, 2026-11-28:
+            // epsilon 1e-4 closed every such premature stop at 4.4x the optimizer time). A line search that fails, far
+            // from the optimum or on a plateau, restarts from the best point; a restart that finds no decrease while the
+            // gradient is still large escapes with a backtracking line search.
+            attributes.add(new Attribute.Default<Integer>("lineSearchRestarts", MAXIMIZER_LINE_SEARCH_RESTARTS));
+            attributes.add(new Attribute.Default<Integer>("stallEscapes", MAXIMIZER_STALL_ESCAPES));
+            attributes.add(new Attribute.Default<Double>("epsilon", MAXIMIZER_EPSILON));
+            attributes.add(new Attribute.Default<Integer>("past", past));
+            attributes.add(new Attribute.Default<Double>("delta", MAXIMIZER_DELTA));
+        } else {
+            // a line search that fails far from the optimum (e.g. from a poor starting tree) restarts from the best point
+            attributes.add(new Attribute.Default<Integer>("lineSearchRestarts", 5));
+            // also stop when the density has stopped improving: zero-length branches (a node ratio running to 1) leave
+            // a plateau where the gradient norm test may never pass
+            attributes.add(new Attribute.Default<Integer>("past", past));
+            attributes.add(new Attribute.Default<Double>("delta", 1E-8));
+        }
         if (!maximization.isAnalytic()) {
             attributes.add(new Attribute.Default<String>("numericStepSize", maximization.stepSize.getName()));
         }
@@ -1808,6 +1823,11 @@ public class BeastGenerator extends Generator {
     public static final String MAXIMIZER_GRADIENT = "maximizerGradient";
     private static final String UNIT_SIMPLEX_TRANSFORM = "UnitSimplexTransform";
     public static final String MAXIMIZER = "maximizer";
+    // the maximizer's stopping rule (writeMaximizerElement); the restart check keeps lineSearchRestarts 5, delta 1e-8
+    static final double MAXIMIZER_EPSILON = 1E-4;
+    static final double MAXIMIZER_DELTA = 1E-14;
+    static final int MAXIMIZER_LINE_SEARCH_RESTARTS = 10;
+    static final int MAXIMIZER_STALL_ESCAPES = 5;
     // the restart check's maximizers are restartCheck1, restartCheck2, ...; their reports go to <stem> + the suffix
     public static final String RESTART_CHECK = "restartCheck";
     public static final String RESTART_CHECK_SUFFIX = ".restartcheck.txt";

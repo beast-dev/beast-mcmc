@@ -125,7 +125,8 @@ public class MaximizationOptions implements Serializable {
 
     public Objective objective = Objective.MAP_NO_TREE_PRIOR;
     private GradientMode gradientMode = GradientMode.ANALYTIC_WHERE_AVAILABLE;
-    public int nIterations = 1000; // at least 1: 0 means no limit to lbfgs4j
+    public int nIterations = 50000; // at least 1: 0 means no limit to lbfgs4j. The gradient stopping rule needs up to
+                                    // about 12,000 iterations (treetime_section simulations, 2026-11-28)
     public String maxRunTime = ""; // a duration with an optional unit, "" for none
     public long maxEvaluations = 0; // 0 for none
     public boolean printToScreen = true;

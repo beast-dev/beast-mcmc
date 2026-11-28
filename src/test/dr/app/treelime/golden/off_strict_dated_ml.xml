@@ -337,7 +337,7 @@
 		<jointGradient idref="gradient.nodeHeights"/>
 	</compoundGradient>
 	
-	<maximizeWrtParameter id="maximizer" nIterations="1000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="10" delta="1.0E-8">
+	<maximizeWrtParameter id="maximizer" nIterations="50000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="10" stallEscapes="5" epsilon="1.0E-4" past="10" delta="1.0E-14">
 		<objective>
 			<likelihood idref="likelihood"/>
 		</objective>
@@ -400,7 +400,7 @@
 
 	<!-- Restart check: 2 complete restart(s) of the maximizer from where it stopped, each a fresh L-BFGS with past = 1-->
 	<!-- At an optimum each stops after its first iteration; one that runs on shows the maximizer had not converged. Their reports: golden.restartcheck.txt-->
-	<maximizeWrtParameter id="restartCheck1" nIterations="1000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
+	<maximizeWrtParameter id="restartCheck1" nIterations="50000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
 		<objective>
 			<likelihood idref="likelihood"/>
 		</objective>
@@ -418,7 +418,7 @@
 		</multivariateCompoundTransform>
 	</maximizeWrtParameter>
 	
-	<maximizeWrtParameter id="restartCheck2" nIterations="1000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
+	<maximizeWrtParameter id="restartCheck2" nIterations="50000" startAtCurrentState="true" printToScreen="true" includeJacobian="false" lineSearchRestarts="5" past="1" delta="1.0E-8">
 		<objective>
 			<likelihood idref="likelihood"/>
 		</objective>

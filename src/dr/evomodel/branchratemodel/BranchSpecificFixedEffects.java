@@ -27,7 +27,6 @@
 
 package dr.evomodel.branchratemodel;
 
-import dr.evolution.tree.BranchRates;
 import dr.evolution.tree.NodeRef;
 import dr.evolution.tree.Tree;
 import dr.inference.model.*;
@@ -52,6 +51,7 @@ public interface BranchSpecificFixedEffects {
 
     double getEffect(final Tree tree, final NodeRef node);
 
+    /** d (linear predictor) / d coefficients. */
     double[] getDesignVector(final Tree tree, final NodeRef node);
 
     Parameter getFixedEffectsParameter();
@@ -243,50 +243,33 @@ public interface BranchSpecificFixedEffects {
     class Default extends Base implements BranchSpecificFixedEffects, Citable {
 
         private final Parameter coefficients;
-        private final List<CountableBranchCategoryProvider> categoryProviders;
-        private final List<ContinuousBranchValueProvider> valueProviders;
-        private final List<BranchRates> branchRateProviders;
-        private final boolean hasIntercept;
+        private final List<EffectProvider> effects; // one per coefficient
 
         private final int dim;
 
         public Default(String name,
-                       List<CountableBranchCategoryProvider> categoryProviders,
-                       List<ContinuousBranchValueProvider> valueProviders,
-                       List<BranchRates> branchRateProviders,
-                       Parameter coefficients,
-                       boolean hasIntercept) {
+                       List<EffectProvider> effects,
+                       Parameter coefficients) {
             super(name);
 
             this.coefficients = coefficients;
-            this.categoryProviders = categoryProviders;
-            this.valueProviders = valueProviders;
-            this.branchRateProviders = branchRateProviders;
-            this.hasIntercept = hasIntercept;
-
-            this.dim = categoryProviders.size() +
-                    valueProviders.size() +
-                    branchRateProviders.size() +
-                    (hasIntercept ? 1 : 0);  
+            this.effects = effects;
+            this.dim = effects.size();
 
             if (coefficients.getDimension() != dim) {
                 throw new IllegalArgumentException("Invalid parameter dimensions");
             }
 
-            addModels(categoryProviders);
-            addModels(valueProviders);
-            addModels(branchRateProviders);
+            addModels(effects);
             addVariable(coefficients);
         }
 
         @Override
         public double getEffect(Tree tree, NodeRef node) {
 
-            double[] design = getDesignVector(tree, node);
-
             double sum = 0.0;
             for (int i = 0; i < dim; ++i) {
-                sum += design[i] * coefficients.getParameterValue(i);
+                sum += effects.get(i).getEffect(tree, node, coefficients.getParameterValue(i));
             }
 
             return sum;
@@ -296,40 +279,11 @@ public interface BranchSpecificFixedEffects {
         public double[] getDesignVector(Tree tree, NodeRef node) {
 
             double[] design = new double[dim];
-
-            int offset = 0;
-            if (hasIntercept) {
-                addIntercept(design);
-                ++offset;
-            }
-
-            for (CountableBranchCategoryProvider categoryProvider : categoryProviders) {
-                int category = categoryProvider.getBranchCategory(tree, node);
-                if (category != 0) {
-                    design[(category - 1) + offset] = 1.0;
-                }
-            }
-            offset += categoryProviders.size();
-
-            for (ContinuousBranchValueProvider valueProvider : valueProviders) {
-                design[offset] = valueProvider.getBranchValue(tree, node);
-                ++offset;
-            }
-
-            for (BranchRates branchRates : branchRateProviders) {
-                design[offset] = transformFromBranchRateModel(branchRates.getBranchRate(tree, node));
-                ++offset;
+            for (int i = 0; i < dim; ++i) {
+                design[i] = effects.get(i).getDifferential(tree, node, coefficients.getParameterValue(i));
             }
 
             return design;
-        }
-
-        private double transformFromBranchRateModel(double x) {
-            return Math.log(x);
-        }
-
-        private void addIntercept(double[] design) {
-            design[0] = 1.0;
         }
 
         @Override

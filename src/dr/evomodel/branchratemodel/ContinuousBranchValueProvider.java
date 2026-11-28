@@ -27,6 +27,7 @@
 
 package dr.evomodel.branchratemodel;
 
+import dr.evolution.tree.BranchRates;
 import dr.evolution.tree.NodeRef;
 import dr.evolution.tree.Tree;
 import dr.evomodel.tree.TreeModel;
@@ -45,6 +46,38 @@ import java.util.HashMap;
 public interface ContinuousBranchValueProvider {
 
     double getBranchValue(final Tree tree, final NodeRef node);
+
+    ContinuousBranchValueProvider INTERCEPT = (tree, node) -> 1.0;
+
+    /** 1 for branches in a category (category != 0), 0 otherwise. */
+    class Category implements ContinuousBranchValueProvider {
+
+        private final CountableBranchCategoryProvider categories;
+
+        public Category(CountableBranchCategoryProvider categories) {
+            this.categories = categories;
+        }
+
+        @Override
+        public double getBranchValue(Tree tree, NodeRef node) {
+            return (categories.getBranchCategory(tree, node) != 0) ? 1.0 : 0.0;
+        }
+    }
+
+    /** log of the rate of another branch-rate model. */
+    class LogBranchRate implements ContinuousBranchValueProvider {
+
+        private final BranchRates branchRates;
+
+        public LogBranchRate(BranchRates branchRates) {
+            this.branchRates = branchRates;
+        }
+
+        @Override
+        public double getBranchValue(Tree tree, NodeRef node) {
+            return Math.log(branchRates.getBranchRate(tree, node));
+        }
+    }
 
     class MidPoint implements ContinuousBranchValueProvider {
 

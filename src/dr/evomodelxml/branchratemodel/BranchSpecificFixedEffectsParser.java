@@ -36,6 +36,7 @@ import dr.evomodel.branchratemodel.BranchSpecificFixedEffects;
 import dr.evomodel.branchratemodel.ContinuousBranchValueProvider;
 import dr.evomodel.branchratemodel.CountableBranchCategoryProvider;
 import dr.evomodel.branchratemodel.PiecewiseLinearTimeDependentModel;
+import dr.evomodel.branchratemodel.EffectProvider;
 import dr.evomodel.tree.TreeModel;
 import dr.inference.model.Parameter;
 import dr.math.matrixAlgebra.WrappedVector;
@@ -63,6 +64,8 @@ public class BranchSpecificFixedEffectsParser extends AbstractXMLObjectParser {
     private static final String INCLUDE_INTERCEPT = "includeIntercept";
     private static final String TIME_DEPENDENT_EFFECT = "timeEffect";
     private static final String TIME_MODEL = "model";
+    private static final String MID_POINT = "midPoint";
+    private static final String POWER_LAW_AVERAGE = "powerLawAverage";
     public static final String CATEGORY = "category";
 
     public String getParserName() {
@@ -77,7 +80,12 @@ public class BranchSpecificFixedEffectsParser extends AbstractXMLObjectParser {
 
         boolean includeIntercept = xo.getAttribute(INCLUDE_INTERCEPT, true);
 
-        List<CountableBranchCategoryProvider> categories = new ArrayList<>();
+        // one effect per coefficient: intercept, categories, time effect, log branch rates
+        List<EffectProvider> effects = new ArrayList<>();
+
+        if (includeIntercept) {
+            effects.add(new EffectProvider.Linear(ContinuousBranchValueProvider.INTERCEPT));
+        }
 
         for (XMLObject xoc : xo.getAllChildren(CATEGORY)) {
             CountableBranchCategoryProvider.CladeBranchCategoryModel cladeModel =
@@ -86,17 +94,17 @@ public class BranchSpecificFixedEffectsParser extends AbstractXMLObjectParser {
 
             parseCladeCategories(xoc, cladeModel);
 
-            categories.add(cladeModel);
+            effects.add(new EffectProvider.Linear(new ContinuousBranchValueProvider.Category(cladeModel), cladeModel));
         }
 
-        List<ContinuousBranchValueProvider> values = getValueProviders(xo);
-
-        List<BranchRates> branchRates = new ArrayList<>();
+        if (xo.getAttribute(TIME_DEPENDENT_EFFECT, false)) {
+            effects.add(parseTimeEffect(xo));
+        }
 
         for (int i = 0; i < xo.getChildCount(); ++i) {
             Object obj = xo.getChild(i);
             if (obj instanceof BranchRates) {
-                branchRates.add((BranchRates) obj);
+                effects.add(new EffectProvider.Linear(new ContinuousBranchValueProvider.LogBranchRate((BranchRates) obj), obj));
             }
         }
 
@@ -104,11 +112,7 @@ public class BranchSpecificFixedEffectsParser extends AbstractXMLObjectParser {
                 xo.getChild(Transform.class);
 
         BranchSpecificFixedEffects.Default fixedEffects = new BranchSpecificFixedEffects.Default(
-                xo.getId(),
-                categories, values, branchRates,
-                coefficients,
-                includeIntercept
-        );
+                xo.getId(), effects, coefficients);
 
         double[][] designMatrix = fixedEffects.getDesignMatrix(treeModel);
 
@@ -125,24 +129,24 @@ public class BranchSpecificFixedEffectsParser extends AbstractXMLObjectParser {
         }
     }
 
-    List<ContinuousBranchValueProvider> getValueProviders(XMLObject xo) throws XMLParseException {
-        List<ContinuousBranchValueProvider> values = new ArrayList<>();
+    private EffectProvider parseTimeEffect(XMLObject xo) throws XMLParseException {
+        final XMLObject cxo = xo.hasChildNamed(TIME_DEPENDENT_EFFECT) ? xo.getChild(TIME_DEPENDENT_EFFECT) : null;
+        final String timeModel = (cxo == null) ? MID_POINT : cxo.getStringAttribute(TIME_MODEL, MID_POINT);
 
-        boolean timeDependentEffect = xo.getAttribute(TIME_DEPENDENT_EFFECT, false);
-        if (timeDependentEffect) {
-            if (xo.hasChildNamed(TIME_DEPENDENT_EFFECT)) {
-                Parameter timeThreshold = (Parameter) xo.getChild(TIME_DEPENDENT_EFFECT).getChild(Parameter.class);
-                values.add(new ContinuousBranchValueProvider.ConstrainedMidPoint(timeThreshold));
-            } else if (xo.getChild(PiecewiseLinearTimeDependentModel.class) != null) {
-                PiecewiseLinearTimeDependentModel model = (PiecewiseLinearTimeDependentModel)
-                        xo.getChild(PiecewiseLinearTimeDependentModel.class);
-                values.add(model);
-            } else {
-                values.add(new ContinuousBranchValueProvider.MidPoint());
-            }
+        if (POWER_LAW_AVERAGE.equalsIgnoreCase(timeModel)) {
+            return new EffectProvider.PowerLaw((Parameter) cxo.getChild(Parameter.class)); // threshold is optional
+        } else if (!MID_POINT.equalsIgnoreCase(timeModel)) {
+            throw new XMLParseException("Unknown " + TIME_DEPENDENT_EFFECT + " " + TIME_MODEL + ": " + timeModel);
+        } else if (cxo != null) {
+            Parameter timeThreshold = (Parameter) cxo.getChild(Parameter.class);
+            return new EffectProvider.Linear(new ContinuousBranchValueProvider.ConstrainedMidPoint(timeThreshold));
+        } else if (xo.getChild(PiecewiseLinearTimeDependentModel.class) != null) {
+            PiecewiseLinearTimeDependentModel model = (PiecewiseLinearTimeDependentModel)
+                    xo.getChild(PiecewiseLinearTimeDependentModel.class);
+            return new EffectProvider.Linear(model);
+        } else {
+            return new EffectProvider.Linear(new ContinuousBranchValueProvider.MidPoint());
         }
-
-        return values;
     }
 
     private String annotateDesignMatrix(double[][] matrix, Tree tree) {

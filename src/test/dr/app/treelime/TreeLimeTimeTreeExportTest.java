@@ -318,6 +318,9 @@ public class TreeLimeTimeTreeExportTest extends TestCase {
         }
         options.maximizationOptions.nIterations = 300;
         options.maximizationOptions.printToScreen = false;
+        // the restart check runs after the export and may move the state a little from the exported optimum; these
+        // tests compare the exported values with the likelihoods read from the state at the end of the parse
+        options.maximizationOptions.setRestartCheck(0);
         return options;
     }
 

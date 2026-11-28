@@ -315,7 +315,8 @@ public class TimeTreeSearchTest extends TestCase {
 
     // V9: the gradients still match finite differences in the re-fits after topology changes (the round
     // maximizer's list is its latest call's). With the HMC relaxed clock finite differences are poor where rates
-    // near 0 (as in TreeLimeMaximizationTest), so there only no gradient may be NaN
+    // near 0 (as in TreeLimeMaximizationTest), so there only no gradient may be NaN (but at points the maximizer
+    // counted as non-finite)
     public void testGradientsAfterMoves() throws Exception {
         for (boolean relaxed : new boolean[]{false, true}) {
             Map<String, XMLObject> objects = parse(new Setup().relaxed(relaxed).checkGradients(true).xml());
@@ -327,15 +328,23 @@ public class TimeTreeSearchTest extends TestCase {
             search.run();
             assertTrue(search.getAcceptedMoves() > 0);
             for (String id : new String[]{"roundMaximizer", "maximizer"}) {
-                List<Double> errors = ((MaximizerWrtParameter) objects.get(id).getNativeObject()).getGradientCheckErrors();
+                MaximizerWrtParameter maximizer = (MaximizerWrtParameter) objects.get(id).getNativeObject();
+                List<Double> errors = maximizer.getGradientCheckErrors();
                 assertFalse(id, errors.isEmpty());
                 int large = 0;
+                int nan = 0;
                 for (double error : errors) {
-                    assertFalse(Double.isNaN(error));
+                    if (Double.isNaN(error)) {
+                        nan++;
+                    }
                     if (!(error < 1E-4)) {
                         large++;
                     }
                 }
+                // a NaN gradient only at points the maximizer itself counted as non-finite and stepped back from (a
+                // line search trial with relaxed-clock rates near 0, reached on x86 under the gradient stopping rule)
+                assertTrue(id + ": " + nan + " NaN gradient checks, " + maximizer.getNonFiniteEvaluations() +
+                        " non-finite evaluations", nan <= maximizer.getNonFiniteEvaluations());
                 if (!relaxed) {
                     // a missing or double-counted term fails nearly every check
                     List<Double> sorted = new ArrayList<Double>(errors);

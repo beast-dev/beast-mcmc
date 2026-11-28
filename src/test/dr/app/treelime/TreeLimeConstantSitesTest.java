@@ -182,7 +182,7 @@ public class TreeLimeConstantSitesTest extends TestCase {
                 tree.setStartingTreeType(StartingTreeType.UPGMA);
             }
         }
-        options.maximizationOptions.nIterations = 500;
+        options.maximizationOptions.nIterations = 5000; // the gradient stopping rule (epsilon 1e-4) needs more than 500
         options.maximizationOptions.printToScreen = false;
         return options;
     }

@@ -287,13 +287,22 @@ public abstract class AbstractBeagleGradientDelegate extends ProcessSimulationDe
             //nodeNumber = ParentNodeNumber, leftChild = nodeNumber, rightChild = siblingNodeNumber
             operations[k++] = getPreOrderPartialIndex(tmpNodeOperation.getLeftChild());
             operations[k++] = Beagle.NONE;
-            operations[k++] = Beagle.NONE;
+            operations[k++] = getParentScaleIndex(tmpNodeOperation.getNodeNumber());
             operations[k++] = getPreOrderPartialIndex(tmpNodeOperation.getNodeNumber());
             operations[k++] = evolutionaryProcessDelegate.getMatrixIndex(tmpNodeOperation.getLeftChild());
             operations[k++] = getSiblingPartialIndex(tmpNodeOperation);
             operations[k++] = getSiblingMatrixIndex(tmpNodeOperation);
         }
         return nodeOperations.size();
+    }
+
+    /**
+     * @return the parent's scale factors, by which BEAGLE divides the node's pre-order partials if it can. They then stay in
+     * range however deep the node is, and the adjoint needs no correction for the rescaled post-order partials.
+     */
+    private int getParentScaleIndex(int parentNumber) {
+        return likelihoodDelegate.isPreOrderScaleReadSupported() ?
+                likelihoodDelegate.getNodeIndividualScaleBufferIndex(parentNumber) : Beagle.NONE;
     }
 
     /**
@@ -311,7 +320,9 @@ public abstract class AbstractBeagleGradientDelegate extends ProcessSimulationDe
 
     private int vectorizeNodeOperationsTop(List<NodeOperation> nodeOperations, int rootNodeNumber, int[] operations) {
         final boolean scaling = likelihoodDelegate.isUsingScaleFactors();
-        if (scaling) {
+        // the buffers of negated ancestor factors are for a BEAGLE that cannot divide by the parents' factors
+        final boolean correctGradient = scaling && !likelihoodDelegate.isPreOrderScaleReadSupported();
+        if (correctGradient) {
             initializeScaleBufferTracking();
         }
 
@@ -323,14 +334,14 @@ public abstract class AbstractBeagleGradientDelegate extends ProcessSimulationDe
 
             operations[k++] = getPreOrderPartialIndex(nodeNumber);
             operations[k++] = Beagle.NONE;
-            operations[k++] = Beagle.NONE;
+            operations[k++] = getParentScaleIndex(parentNumber);
             operations[k++] = getPreOrderPartialIndex(parentNumber);
             operations[k++] = (parentNumber == rootNodeNumber) ? Beagle.NONE :
                     evolutionaryProcessDelegate.getMatrixIndex(parentNumber);
             operations[k++] = getSiblingPartialIndex(tmpNodeOperation);
             operations[k++] = getSiblingMatrixIndex(tmpNodeOperation);
 
-            if (scaling) {
+            if (correctGradient) {
                 buildNegAncestorCumulativeScaleBuffer(nodeNumber, parentNumber);
             }
         }

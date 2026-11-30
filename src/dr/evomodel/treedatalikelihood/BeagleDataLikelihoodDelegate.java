@@ -1652,6 +1652,14 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
     }
 
     /**
+     * @return whether pre-order operations may name their parent's scale factors to divide by (beagle.h,
+     * beagleUpdatePrePartials_v5 and BEAGLE_FLAG_PREORDER_SCALE_READ)
+     */
+    public final boolean isPreOrderScaleReadSupported() {
+        return (instanceFlags & PREORDER_SCALE_READ) != 0;
+    }
+
+    /**
      * Whether gradient scale buffer slot (from getScaleBufferCount() on) still holds what
      * AbstractBeagleGradientDelegate.buildNegAncestorCumulativeScaleBuffer would build into it from source (a slot, or
      * Beagle.NONE for a reset) less individual (a node's individual scale buffer): true if it was last built from the
@@ -2328,6 +2336,7 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
 
     private int threadCount = -1;
     private long instanceFlags;
+    private static final long PREORDER_SCALE_READ = 1L << 48; // BEAGLE_FLAG_PREORDER_SCALE_READ
 
     private boolean firstRescaleAttempt = false;
     private int rescalingMessageCount = 0;

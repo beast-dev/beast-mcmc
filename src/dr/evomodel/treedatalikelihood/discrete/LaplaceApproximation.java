@@ -49,13 +49,23 @@ public class LaplaceApproximation implements Reportable {
     private final boolean diagonal;
     private final boolean estimateKL;
     private final boolean computeML;
+    private final LaplaceEvidence.HessianSource hessianSource;
     private LaplaceEvidence laplace;
     private double time = 0.0;
     private double KL = Double.NaN;
     private double ML = Double.NaN;
 
     public LaplaceApproximation(MaximizerWrtParameter maximizer, boolean diagonal, boolean KL, boolean ML) {
+        this(maximizer, diagonal, KL, ML, LaplaceEvidence.HessianSource.NUMERIC);
+    }
+
+    /**
+     * @param hessianSource where the curvature comes from (LaplaceEvidence.HessianSource)
+     */
+    public LaplaceApproximation(MaximizerWrtParameter maximizer, boolean diagonal, boolean KL, boolean ML,
+                                LaplaceEvidence.HessianSource hessianSource) {
         this.maximizer = maximizer;
+        this.hessianSource = hessianSource;
         this.diagonal = diagonal;
         this.estimateKL = KL;
         this.computeML = ML;
@@ -64,7 +74,7 @@ public class LaplaceApproximation implements Reportable {
     public void approximate() {
         Timer timer = new Timer();
         timer.start();
-        laplace = new LaplaceEvidence(maximizer);
+        laplace = new LaplaceEvidence(maximizer, hessianSource);
         timer.stop();
         time += timer.toSeconds();
 
@@ -142,6 +152,9 @@ public class LaplaceApproximation implements Reportable {
             if (computeML) {
                 sb.append("log(marginal likelihood), Laplace = ").append(ML).append("\n");
             }
+            sb.append("Hessian: ").append(laplace.getHessianSource() == LaplaceEvidence.HessianSource.ANALYTIC ?
+                    "analytic (the gradient's full Hessian and the chain rule)" : "central differences of the gradient")
+                    .append("\n");
             sb.append("Time to compute Hessian: ").append(time).append("s\n");
         }
 

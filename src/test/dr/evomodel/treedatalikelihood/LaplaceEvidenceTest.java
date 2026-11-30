@@ -32,12 +32,16 @@ import dr.evomodel.treedatalikelihood.discrete.LaplaceApproximation;
 import dr.evomodel.treedatalikelihood.discrete.LaplaceEvidence;
 import dr.evomodel.treedatalikelihood.discrete.MaximizerWrtParameter;
 import dr.inference.distribution.DistributionLikelihood;
+import dr.inference.distribution.MultivariateDistributionLikelihood;
 import dr.inference.hmc.GradientWrtParameterProvider;
+import dr.inference.hmc.HessianWrtParameterProvider;
 import dr.inference.model.GradientProvider;
+import dr.inference.model.HessianProvider;
 import dr.inference.model.Parameter;
 import dr.math.distributions.BetaDistribution;
 import dr.math.distributions.Distribution;
 import dr.math.distributions.LogNormalDistribution;
+import dr.math.distributions.MultivariateDistribution;
 import dr.math.distributions.NormalDistribution;
 import dr.util.Transform;
 import junit.framework.TestCase;
@@ -119,6 +123,55 @@ public class LaplaceEvidenceTest extends TestCase {
         assertTrue(Math.abs(laplace.getLogEvidence()) < 0.05);
     }
 
+    // the analytic Hessian (the gradient's full Hessian in x moved to y by the chain rule) against central differences:
+    // a correlated log-normal is Gaussian in log coordinates with the Jacobian, so A is its precision exactly; without
+    // the Jacobian, and for the Beta in logit coordinates, the transform's second derivatives enter
+    public void testAnalyticHessian() {
+        final double[] mean = {0.3, -0.5};
+        final double[][] precision = {{3.0, -1.2}, {-1.2, 2.0}};
+        for (boolean jacobian : new boolean[]{true, false}) {
+            MaximizerWrtParameter maximizer = hessianMaximizer(new CorrelatedLogNormal(mean, precision),
+                    new double[]{1.5, 0.7}, new Transform.Array(Transform.LOG, 2, null), jacobian);
+            maximizer.maximize();
+            LaplaceEvidence analytic = new LaplaceEvidence(maximizer, LaplaceEvidence.HessianSource.ANALYTIC);
+            LaplaceEvidence numeric = new LaplaceEvidence(maximizer, LaplaceEvidence.HessianSource.NUMERIC);
+            assertEquals(LaplaceEvidence.HessianSource.ANALYTIC, analytic.getHessianSource());
+            assertEquals(LaplaceEvidence.HessianSource.NUMERIC, numeric.getHessianSource());
+            for (int i = 0; i < 2; i++) {
+                for (int j = 0; j < 2; j++) {
+                    assertEquals(numeric.getPrecision()[i][j], analytic.getPrecision()[i][j], 1E-6);
+                    if (jacobian) {
+                        assertEquals(precision[i][j], analytic.getPrecision()[i][j], 1E-7);
+                    }
+                }
+            }
+            if (jacobian) {
+                assertEquals(0.0, analytic.getLogEvidence(), 1E-7);
+            }
+        }
+
+        final double a = 8.0;
+        final double b = 5.0;
+        MaximizerWrtParameter beta = hessianMaximizer(new BetaWithGradient(a, b), new double[]{0.2},
+                new Transform.Array(Transform.LOGIT, 1, null), true);
+        beta.maximize();
+        double x = a / (a + b);
+        LaplaceEvidence laplace = new LaplaceEvidence(beta, LaplaceEvidence.HessianSource.AUTO);
+        assertEquals(LaplaceEvidence.HessianSource.ANALYTIC, laplace.getHessianSource());
+        assertEquals((a + b) * x * (1 - x), laplace.getPrecision()[0][0], 1E-6);
+
+        // AUTO falls back to central differences for a gradient without a Hessian; ANALYTIC fails
+        MaximizerWrtParameter plain = maximizer(new NormalDistribution(3.0, 2.0), new double[]{0.5}, null, false);
+        plain.maximize();
+        assertEquals(LaplaceEvidence.HessianSource.NUMERIC,
+                new LaplaceEvidence(plain, LaplaceEvidence.HessianSource.AUTO).getHessianSource());
+        try {
+            new LaplaceEvidence(plain, LaplaceEvidence.HessianSource.ANALYTIC);
+            fail("no analytic Hessian");
+        } catch (IllegalStateException expected) {
+        }
+    }
+
     // a negative Hessian that is not positive definite (not a maximum, or flat) has no log determinant
     public void testNotPositiveDefinite() {
         assertEquals(2.0 * Math.log(2.0), logDet(new double[][]{{4.0, 0.0}, {0.0, 1.0}}), 1E-12);
@@ -153,8 +206,107 @@ public class LaplaceEvidenceTest extends TestCase {
         return new MaximizerWrtParameter(likelihood, x, gradient, transform, settings);
     }
 
+    private static MaximizerWrtParameter hessianMaximizer(HessianProvider provider, double[] start,
+                                                          Transform transform, boolean includeJacobian) {
+        Parameter x = new Parameter.Default(start);
+        dr.inference.model.Likelihood likelihood;
+        if (provider instanceof MultivariateDistribution) {
+            MultivariateDistributionLikelihood multivariate =
+                    new MultivariateDistributionLikelihood((MultivariateDistribution) provider);
+            multivariate.addData(x);
+            likelihood = multivariate;
+        } else {
+            DistributionLikelihood univariate = new DistributionLikelihood((Distribution) provider);
+            univariate.addData(x);
+            likelihood = univariate;
+        }
+        HessianWrtParameterProvider gradient = new HessianWrtParameterProvider.ParameterWrapper(provider, x, likelihood);
+        MaximizerWrtParameter.Settings settings =
+                new MaximizerWrtParameter.Settings(0, 1E-6, true, false, includeJacobian)
+                        .setConvergence(1E-12, null, null);
+        return new MaximizerWrtParameter(likelihood, x, gradient, transform, settings);
+    }
+
+    // x = exp(z), z ~ N(mean, precision^-1): log p(x) = log N(log x) - sum log x
+    private static final class CorrelatedLogNormal implements MultivariateDistribution, HessianProvider {
+        private final double[] mean;
+        private final double[][] precision;
+
+        CorrelatedLogNormal(double[] mean, double[][] precision) {
+            this.mean = mean;
+            this.precision = precision;
+        }
+
+        // d log N / dz
+        private double[] gz(double[] x) {
+            double[] g = new double[x.length];
+            for (int i = 0; i < x.length; i++) {
+                for (int j = 0; j < x.length; j++) {
+                    g[i] -= precision[i][j] * (Math.log(x[j]) - mean[j]);
+                }
+            }
+            return g;
+        }
+
+        public double logPdf(double[] x) {
+            double det = precision[0][0] * precision[1][1] - precision[0][1] * precision[1][0];
+            double quadratic = 0.0;
+            double logX = 0.0;
+            for (int i = 0; i < x.length; i++) {
+                logX += Math.log(x[i]);
+                for (int j = 0; j < x.length; j++) {
+                    quadratic += (Math.log(x[i]) - mean[i]) * precision[i][j] * (Math.log(x[j]) - mean[j]);
+                }
+            }
+            return -Math.log(2 * Math.PI) + 0.5 * Math.log(det) - 0.5 * quadratic - logX;
+        }
+
+        public int getDimension() {
+            return mean.length;
+        }
+
+        public double[] getGradientLogDensity(Object o) {
+            double[] x = (double[]) o;
+            double[] g = gz(x);
+            for (int i = 0; i < x.length; i++) {
+                g[i] = (g[i] - 1.0) / x[i];
+            }
+            return g;
+        }
+
+        public double[][] getHessianLogDensity(Object o) {
+            double[] x = (double[]) o;
+            double[] g = gz(x);
+            double[][] h = new double[x.length][x.length];
+            for (int i = 0; i < x.length; i++) {
+                for (int j = 0; j < x.length; j++) {
+                    h[i][j] = -precision[i][j] / (x[i] * x[j]);
+                }
+                h[i][i] -= (g[i] - 1.0) / (x[i] * x[i]);
+            }
+            return h;
+        }
+
+        public double[] getDiagonalHessianLogDensity(Object o) {
+            double[][] h = getHessianLogDensity(o);
+            return new double[]{h[0][0], h[1][1]};
+        }
+
+        public double[][] getScaleMatrix() {
+            return precision;
+        }
+
+        public double[] getMean() {
+            return mean;
+        }
+
+        public String getType() {
+            return "correlatedLogNormal";
+        }
+    }
+
     // BetaDistribution has no gradient
-    private static final class BetaWithGradient extends BetaDistribution implements GradientProvider {
+    private static final class BetaWithGradient extends BetaDistribution implements HessianProvider {
         private final double alpha;
         private final double beta;
 
@@ -175,6 +327,19 @@ public class LaplaceEvidenceTest extends TestCase {
                 gradient[i] = (alpha - 1) / values[i] - (beta - 1) / (1 - values[i]);
             }
             return gradient;
+        }
+
+        public double[] getDiagonalHessianLogDensity(Object x) {
+            double[] values = (double[]) x;
+            double[] diagonal = new double[values.length];
+            for (int i = 0; i < values.length; i++) {
+                diagonal[i] = -(alpha - 1) / (values[i] * values[i]) - (beta - 1) / ((1 - values[i]) * (1 - values[i]));
+            }
+            return diagonal;
+        }
+
+        public double[][] getHessianLogDensity(Object x) {
+            return HessianProvider.expandDiagonals(getDiagonalHessianLogDensity(x));
         }
     }
 }

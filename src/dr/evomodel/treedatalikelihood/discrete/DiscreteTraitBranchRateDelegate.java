@@ -43,6 +43,7 @@ public class DiscreteTraitBranchRateDelegate extends AbstractBeagleBranchGradien
 
     static final String GRADIENT_TRAIT_NAME = "BranchRateGradient";
     static final String HESSIAN_TRAIT_NAME = "BranchRateHessian";
+    static final String FULL_HESSIAN_TRAIT_NAME = HESSIAN_TRAIT_NAME + FULL_HESSIAN_SUFFIX;
 
     DiscreteTraitBranchRateDelegate(String name, Tree tree, BeagleDataLikelihoodDelegate likelihoodDelegate, BranchRates branchRateModel) {
         super(name, tree, likelihoodDelegate, branchRateModel);

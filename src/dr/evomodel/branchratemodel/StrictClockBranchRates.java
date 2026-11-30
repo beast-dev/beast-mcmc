@@ -83,7 +83,7 @@ public class StrictClockBranchRates extends AbstractBranchRateModel implements D
 
     @Override
     public double getBranchRateSecondDifferential(Tree tree, NodeRef node) {
-        throw new RuntimeException("Not yet implemented");
+        return 0.0; // every branch rate is the parameter itself
     }
 
     @Override
@@ -112,5 +112,17 @@ public class StrictClockBranchRates extends AbstractBranchRateModel implements D
     public double[] updateDiagonalHessianLogDensity(double[] diagonalHessian, double[] gradient,
                                                     double[] value, int from, int to) {
         throw new RuntimeException("Not yet implemented");
+    }
+
+    @Override
+    public double[][] updateHessianLogDensity(double[][] hessian, double[] gradient, double[] value,
+                                              int from, int to) {
+        double total = 0.0; // one rate for every branch: the sum of all entries
+        for (double[] row : hessian) {
+            for (double v : row) {
+                total += v;
+            }
+        }
+        return new double[][] { { total } };
     }
 }

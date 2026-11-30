@@ -156,6 +156,11 @@ public abstract class AbstractBeagleGradientDelegate extends ProcessSimulationDe
 
         beagle.updatePrePartials_v5(operations, operationCount, Beagle.NONE, preOrderType.getBeagleType());
 
+        // the pre-order operations stay valid until the next simulation (ProcessSimulation reuses one array);
+        // beagle.calculateEdgeHessian needs them as the tree topology
+        preOrderOperations = operations;
+        preOrderOperationCount = operationCount;
+
         if (gradient == null) {
             gradient = new double[getGradientLength()];
         }
@@ -424,6 +429,9 @@ public abstract class AbstractBeagleGradientDelegate extends ProcessSimulationDe
     protected double[] gradient;
 
     protected boolean substitutionProcessKnown;
+
+    protected int[] preOrderOperations; // of the last simulate()
+    protected int preOrderOperationCount;
     protected Tree tree;
 
     // Rescaling-correction bookkeeping for beagleCalculateAdjointCrossProductDerivative

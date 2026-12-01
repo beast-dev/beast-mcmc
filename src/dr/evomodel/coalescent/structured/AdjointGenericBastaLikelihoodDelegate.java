@@ -19,7 +19,6 @@ import static dr.evomodel.treedatalikelihood.BeagleFunctionality.parseSystemProp
 
 public class AdjointGenericBastaLikelihoodDelegate extends BastaLikelihoodDelegate.AbstractBastaLikelihoodDelegate {
 
-    private static final double EIGEN_TOLERANCE = 1.0e-12;
     private static final double EXACT_EXP_THRESHOLD = 1.0e-10;
 
     private final Map<Integer, double[]> tipPartials = new LinkedHashMap<>();
@@ -673,16 +672,7 @@ public class AdjointGenericBastaLikelihoodDelegate extends BastaLikelihoodDelega
     }
 
     private boolean hasComplexEigenvalues(EigenDecomposition decomposition) {
-        double[] eigenValues = decomposition.getEigenValues();
-        if (eigenValues.length <= stateCount) {
-            return false;
-        }
-        for (int i = 0; i < stateCount; ++i) {
-            if (Math.abs(eigenValues[stateCount + i]) > EIGEN_TOLERANCE) {
-                return true;
-            }
-        }
-        return false;
+        return SpectralExpmAdjoint.hasComplexEigenvalues(decomposition, stateCount);
     }
 
     private ForwardResult forward(List<BranchIntervalOperation> branchOperations,
@@ -1054,42 +1044,7 @@ public class AdjointGenericBastaLikelihoodDelegate extends BastaLikelihoodDelega
                                                        EigenDecomposition eigen,
                                                        double[][] target,
                                                        double[] iexp) {
-        boolean real = eigen.getEigenValues().length == stateCount;
-        double[] evec = eigen.getEigenVectors();
-        double[] eval = eigen.getEigenValues();
-        double[] ievc = eigen.getInverseEigenVectors();
-
-        for (int i = 0; i < stateCount; i++) {
-            if (real || eval[stateCount + i] == 0.0) {
-                double exp = Math.exp(distance * eval[i]);
-                for (int j = 0; j < stateCount; j++) {
-                    iexp[i * stateCount + j] = ievc[i * stateCount + j] * exp;
-                }
-            } else {
-                int i2 = i + 1;
-                double b = eval[stateCount + i];
-                double expat = Math.exp(distance * eval[i]);
-                double expatcosbt = expat * Math.cos(distance * b);
-                double expatsinbt = expat * Math.sin(distance * b);
-                for (int j = 0; j < stateCount; j++) {
-                    iexp[i * stateCount + j] = expatcosbt * ievc[i * stateCount + j] +
-                            expatsinbt * ievc[i2 * stateCount + j];
-                    iexp[i2 * stateCount + j] = expatcosbt * ievc[i2 * stateCount + j] -
-                            expatsinbt * ievc[i * stateCount + j];
-                }
-                i++;
-            }
-        }
-
-        for (int i = 0; i < stateCount; i++) {
-            for (int j = 0; j < stateCount; j++) {
-                double sum = 0.0;
-                for (int k = 0; k < stateCount; k++) {
-                    sum += evec[i * stateCount + k] * iexp[k * stateCount + j];
-                }
-                target[i][j] = sum;
-            }
-        }
+        SpectralExpmAdjoint.exponential(distance, eigen, stateCount, target, iexp);
     }
 
     private void accumulateSpectralExpmAdjointEigenBasis(EigenDecomposition decomposition,
@@ -1097,153 +1052,29 @@ public class AdjointGenericBastaLikelihoodDelegate extends BastaLikelihoodDelega
                                                          double[][] matrixAdjoint,
                                                          double[] eigenBasisGradient,
                                                          ReverseWorkspace workspace) {
-        double[] eigenVectors = decomposition.getEigenVectors();
-        double[] inverseEigenVectors = decomposition.getInverseEigenVectors();
-        double[] transformed = workspace.transformedFlat;
-        double[] temp = workspace.projectedFlat;
-
-        clearFlat(transformed);
-        clearFlat(temp);
-
-        for (int i = 0; i < stateCount; ++i) {
-            double[] matrixAdjointRow = matrixAdjoint[i];
-            int tempOffset = i * stateCount;
-            for (int j = 0; j < stateCount; ++j) {
-                double value = matrixAdjointRow[j];
-                if (value == 0.0) {
-                    continue;
-                }
-                for (int b = 0; b < stateCount; ++b) {
-                    temp[tempOffset + b] += value * inverseEigenVectors[b * stateCount + j];
-                }
-            }
-        }
-
-        for (int i = 0; i < stateCount; ++i) {
-            int tempOffset = i * stateCount;
-            int eigRowOffset = i * stateCount;
-            for (int a = 0; a < stateCount; ++a) {
-                double viaLeft = eigenVectors[eigRowOffset + a];
-                if (viaLeft == 0.0) {
-                    continue;
-                }
-                int transformedOffset = a * stateCount;
-                for (int b = 0; b < stateCount; ++b) {
-                    transformed[transformedOffset + b] += viaLeft * temp[tempOffset + b];
-                }
-            }
-        }
-
-        for (int a = 0; a < stateCount; ++a) {
-            int offset = a * stateCount;
-            for (int b = 0; b < stateCount; ++b) {
-                eigenBasisGradient[offset + b] += transformed[offset + b] * spectralKernel[a][b];
-            }
-        }
+        transformMatrixAdjointToEigenBasis(decomposition, matrixAdjoint, workspace.transformedFlat, workspace);
+        SpectralExpmAdjoint.applyLoewnerKernel(spectralKernel, workspace.transformedFlat, eigenBasisGradient,
+                stateCount);
     }
 
     private void transformMatrixAdjointToEigenBasis(EigenDecomposition decomposition,
                                                     double[][] matrixAdjoint,
                                                     double[] transformed,
                                                     ReverseWorkspace workspace) {
-        double[] eigenVectors = decomposition.getEigenVectors();
-        double[] inverseEigenVectors = decomposition.getInverseEigenVectors();
-        double[] temp = workspace.projectedFlat;
-
-        clearFlat(transformed);
-        clearFlat(temp);
-
-        for (int i = 0; i < stateCount; ++i) {
-            double[] matrixAdjointRow = matrixAdjoint[i];
-            int tempOffset = i * stateCount;
-            for (int j = 0; j < stateCount; ++j) {
-                double value = matrixAdjointRow[j];
-                if (value == 0.0) {
-                    continue;
-                }
-                for (int b = 0; b < stateCount; ++b) {
-                    temp[tempOffset + b] += value * inverseEigenVectors[b * stateCount + j];
-                }
-            }
-        }
-
-        for (int i = 0; i < stateCount; ++i) {
-            int tempOffset = i * stateCount;
-            int eigRowOffset = i * stateCount;
-            for (int a = 0; a < stateCount; ++a) {
-                double viaLeft = eigenVectors[eigRowOffset + a];
-                if (viaLeft == 0.0) {
-                    continue;
-                }
-                int transformedOffset = a * stateCount;
-                for (int b = 0; b < stateCount; ++b) {
-                    transformed[transformedOffset + b] += viaLeft * temp[tempOffset + b];
-                }
-            }
-        }
+        SpectralExpmAdjoint.toEigenBasis(decomposition, stateCount, matrixAdjoint, transformed,
+                workspace.projectedFlat);
     }
 
     private void computeLoewnerKernelInPlace(double distance, EigenDecomposition decomposition, double[][] target) {
-        double[] eigenValues = decomposition.getEigenValues();
-        for (int a = 0; a < stateCount; ++a) {
-            double lambdaA = distance * eigenValues[a];
-            double expA = Math.exp(lambdaA);
-            for (int b = 0; b < stateCount; ++b) {
-                double lambdaB = distance * eigenValues[b];
-                double kernel = Math.abs(lambdaA - lambdaB) < EIGEN_TOLERANCE
-                        ? expA
-                        : (expA - Math.exp(lambdaB)) / (lambdaA - lambdaB);
-                target[a][b] = distance * kernel;
-            }
-        }
+        SpectralExpmAdjoint.loewnerKernel(distance, decomposition, stateCount, target);
     }
 
     private void accumulateGeneratorGradientFromEigenBasis(EigenDecomposition decomposition,
                                                            double[] eigenBasisGradient,
                                                            double[][] rateGradient,
                                                            ReverseWorkspace workspace) {
-        double[] eigenVectors = decomposition.getEigenVectors();
-        double[] inverseEigenVectors = decomposition.getInverseEigenVectors();
-        double[] expmAdjoint = workspace.expmAdjointFlat;
-        double[] temp = workspace.projectedFlat;
-
-        clearFlat(expmAdjoint);
-        clearFlat(temp);
-
-        for (int i = 0; i < stateCount; ++i) {
-            int tempOffset = i * stateCount;
-            for (int a = 0; a < stateCount; ++a) {
-                double value = inverseEigenVectors[a * stateCount + i];
-                if (value == 0.0) {
-                    continue;
-                }
-                int gradientOffset = a * stateCount;
-                for (int b = 0; b < stateCount; ++b) {
-                    temp[tempOffset + b] += value * eigenBasisGradient[gradientOffset + b];
-                }
-            }
-        }
-
-        for (int i = 0; i < stateCount; ++i) {
-            int tempOffset = i * stateCount;
-            int outOffset = i * stateCount;
-            for (int b = 0; b < stateCount; ++b) {
-                double value = temp[tempOffset + b];
-                if (value == 0.0) {
-                    continue;
-                }
-                for (int j = 0; j < stateCount; ++j) {
-                    expmAdjoint[outOffset + j] += value * eigenVectors[j * stateCount + b];
-                }
-            }
-        }
-
-        for (int i = 0; i < stateCount; ++i) {
-            int offset = i * stateCount;
-            for (int j = 0; j < stateCount; ++j) {
-                rateGradient[i][j] += expmAdjoint[offset + j];
-            }
-        }
+        SpectralExpmAdjoint.fromEigenBasis(decomposition, stateCount, eigenBasisGradient, rateGradient,
+                workspace.projectedFlat, workspace.expmAdjointFlat);
     }
 
     private void matVecInPlace(double[][] matrix, double[] vector, double[] out) {

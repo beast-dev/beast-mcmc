@@ -1,0 +1,943 @@
+<?xml version="1.0" standalone="yes"?>
+<beast>
+	<!-- Multi-type birth-death serial sampling: the likelihood and the gradients of the direct form with three types, cross-type births and migration, on a 201-tip tree in a treeModel, including the node-height gradient. The expected values were computed by this implementation. -->
+	<taxa id="taxa">
+		<taxon id="t0">
+			<date value="2.908812798291" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t1">
+			<date value="1.980431549661" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t2">
+			<date value="2.194238815089" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t3">
+			<date value="0.603123249337" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t4">
+			<date value="0.633694815006" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t5">
+			<date value="0.253700588289" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t6">
+			<date value="0.541401492758" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t7">
+			<date value="0.026433671884" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t8">
+			<date value="0.097291334776" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t9">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t10">
+			<date value="0.916877483693" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t11">
+			<date value="1.470943898182" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t12">
+			<date value="0.165055314664" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t13">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t14">
+			<date value="1.996411592106" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t15">
+			<date value="1.644223406021" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t16">
+			<date value="1.474583136885" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t17">
+			<date value="1.452979325796" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t18">
+			<date value="2.841456150861" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t19">
+			<date value="2.409870128412" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t20">
+			<date value="2.345098308501" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t21">
+			<date value="3.583339774619" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t22">
+			<date value="3.284307521341" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t23">
+			<date value="1.439072082226" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t24">
+			<date value="0.922375985402" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t25">
+			<date value="0.944375737138" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t26">
+			<date value="1.110832713451" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t27">
+			<date value="1.497811385766" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t28">
+			<date value="0.645896230650" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t29">
+			<date value="0.129989280560" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t30">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t31">
+			<date value="0.820645637922" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t32">
+			<date value="0.439803551702" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t33">
+			<date value="0.767674388961" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t34">
+			<date value="1.961840757932" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t35">
+			<date value="3.430210796782" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t36">
+			<date value="4.167676732906" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t37">
+			<date value="3.280594378224" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t38">
+			<date value="3.419432993804" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t39">
+			<date value="3.157052145971" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t40">
+			<date value="2.573344702786" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t41">
+			<date value="2.708220181953" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t42">
+			<date value="2.266329384337" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t43">
+			<date value="2.288606906082" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t44">
+			<date value="4.072900999891" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t45">
+			<date value="0.248404746553" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t46">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t47">
+			<date value="0.739810432422" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t48">
+			<date value="0.011253583762" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t49">
+			<date value="2.413324699069" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t50">
+			<date value="2.726010448594" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t51">
+			<date value="2.361241603095" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t52">
+			<date value="2.299901637124" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t53">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t54">
+			<date value="1.108673229993" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t55">
+			<date value="1.653370946062" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t56">
+			<date value="1.380981845579" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t57">
+			<date value="1.292959029357" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t58">
+			<date value="0.144344524243" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t59">
+			<date value="0.219765848710" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t60">
+			<date value="0.162993062234" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t61">
+			<date value="0.231888284432" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t62">
+			<date value="0.233443996717" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t63">
+			<date value="0.420863557955" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t64">
+			<date value="0.512504205661" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t65">
+			<date value="0.168593346114" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t66">
+			<date value="0.630662652324" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t67">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t68">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t69">
+			<date value="0.861509263942" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t70">
+			<date value="0.672513978679" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t71">
+			<date value="1.437209458338" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t72">
+			<date value="1.328132592112" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t73">
+			<date value="0.820810211080" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t74">
+			<date value="1.072909227597" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t75">
+			<date value="0.800642630769" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t76">
+			<date value="0.684521426839" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t77">
+			<date value="0.337246860016" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t78">
+			<date value="0.483632388056" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t79">
+			<date value="0.658367322756" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t80">
+			<date value="0.598909499102" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t81">
+			<date value="0.285127913397" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t82">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t83">
+			<date value="0.028324335491" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t84">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t85">
+			<date value="0.350691337247" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t86">
+			<date value="1.026473449535" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t87">
+			<date value="0.736583972697" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t88">
+			<date value="0.348851695594" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t89">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t90">
+			<date value="0.514443817105" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t91">
+			<date value="0.111562454781" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t92">
+			<date value="0.585717745625" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t93">
+			<date value="0.781804816251" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t94">
+			<date value="1.224186703544" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t95">
+			<date value="1.440055846461" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t96">
+			<date value="0.972881119605" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t97">
+			<date value="0.772231808006" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t98">
+			<date value="0.554986948740" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t99">
+			<date value="1.303908636877" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t100">
+			<date value="0.289293443237" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t101">
+			<date value="1.970156755085" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t102">
+			<date value="1.578514873255" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t103">
+			<date value="1.020394082585" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t104">
+			<date value="0.899459113154" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t105">
+			<date value="0.190749436100" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t106">
+			<date value="0.126900409447" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t107">
+			<date value="1.572718142529" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t108">
+			<date value="0.695496635658" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t109">
+			<date value="0.175487144779" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t110">
+			<date value="0.027855144041" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t111">
+			<date value="0.252332919963" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t112">
+			<date value="0.156682077502" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t113">
+			<date value="0.116037345350" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t114">
+			<date value="0.234616841831" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t115">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t116">
+			<date value="1.208312994320" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t117">
+			<date value="1.022584593434" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t118">
+			<date value="1.430007900905" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t119">
+			<date value="0.532321221294" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t120">
+			<date value="1.137883475955" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t121">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t122">
+			<date value="1.174236244442" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t123">
+			<date value="0.547006201190" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t124">
+			<date value="0.062479431189" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t125">
+			<date value="0.385782674265" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t126">
+			<date value="3.724732411754" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t127">
+			<date value="1.731115033944" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t128">
+			<date value="1.289951216375" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t129">
+			<date value="0.237741590889" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t130">
+			<date value="0.228943629686" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t131">
+			<date value="0.103962553843" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t132">
+			<date value="0.078328500144" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t133">
+			<date value="0.634056338122" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t134">
+			<date value="0.505293500897" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t135">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t136">
+			<date value="0.169772710206" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t137">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t138">
+			<date value="0.027639539765" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t139">
+			<date value="0.036549820355" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t140">
+			<date value="0.383543422164" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t141">
+			<date value="0.342896704817" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t142">
+			<date value="0.111395220046" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t143">
+			<date value="0.110370197029" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t144">
+			<date value="0.527286132125" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t145">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t146">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t147">
+			<date value="0.054011869618" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t148">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t149">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t150">
+			<date value="0.300176584258" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t151">
+			<date value="0.110835169756" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t152">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t153">
+			<date value="0.317274508476" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t154">
+			<date value="0.364919469934" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t155">
+			<date value="0.081336561463" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t156">
+			<date value="0.499509442180" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t157">
+			<date value="0.414763131953" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t158">
+			<date value="1.416976030252" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t159">
+			<date value="1.782375322168" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t160">
+			<date value="0.246681261666" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t161">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t162">
+			<date value="0.134791279683" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t163">
+			<date value="0.822698362275" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t164">
+			<date value="1.620822109997" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t165">
+			<date value="0.150019689582" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t166">
+			<date value="0.805756266863" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t167">
+			<date value="1.316406188587" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t168">
+			<date value="2.230672194455" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t169">
+			<date value="1.571693111391" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t170">
+			<date value="2.185760123675" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t171">
+			<date value="0.472489081507" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t172">
+			<date value="0.081554701086" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t173">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t174">
+			<date value="0.164576540873" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t175">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t176">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t177">
+			<date value="0.079625720916" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t178">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t179">
+			<date value="0.000000000000" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t180">
+			<date value="0.187928075481" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t181">
+			<date value="0.553299902725" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t182">
+			<date value="0.019354890658" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t183">
+			<date value="0.319333788880" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t184">
+			<date value="0.651474936573" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t185">
+			<date value="0.263655883579" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t186">
+			<date value="0.133285531379" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t187">
+			<date value="0.104757260897" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t188">
+			<date value="1.238207030944" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t189">
+			<date value="0.308514189748" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t190">
+			<date value="0.310845442621" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t191">
+			<date value="0.388337483889" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t192">
+			<date value="0.260988702321" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t193">
+			<date value="0.076059280057" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t194">
+			<date value="1.410527539717" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+		<taxon id="t195">
+			<date value="0.826790047954" direction="backwards" units="years"/>
+			<attr name="type">2</attr>
+		</taxon>
+		<taxon id="t196">
+			<date value="1.059318381169" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t197">
+			<date value="0.780756277758" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t198">
+			<date value="0.412132780400" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t199">
+			<date value="1.524169113682" direction="backwards" units="years"/>
+			<attr name="type">0</attr>
+		</taxon>
+		<taxon id="t200">
+			<date value="0.471057648259" direction="backwards" units="years"/>
+			<attr name="type">1</attr>
+		</taxon>
+	</taxa>
+	<newick id="tree" usingDates="false" usingHeights="true">(((t36:0.054211612162414546,((t37:0.22130299987865243,t38:0.082464384298652327):0.0079358727875549206,(t39:0.10748328634010473,(t40:0.24611152265596115,(t41:0.022984421322292725,(t42:0.15668338051871267,t43:0.13440585877371269):0.30819183841958031):0.088251622166668486):0.44507920686914337):0.2452978185791026):0.71205509417820734):0.53457477603049774,(t44:0.24946691757763162,((((((t45:1.0056625062637392,((t46:1.0804335360416197,t47:0.34062310361961978):0.16927018299999874,t48:1.2384501352796184):0.0043635337751206649):1.1848922377096867,t49:0.025634791457425976):0.67101926540385826,((t50:0.34230771775351077,t51:0.70707656325251111):0.0067313443071075341,(((t52:0.06418605756537854,(((((t61:1.3177226660793235,t60:1.3866178882773235):0.011478580584513676,(t56:0.052785354444134791,(t57:0.025254244491303313,(t58:0.23161970089449238,t59:0.1561983764274924):0.94224904871081083):0.11555392617483151):0.12732233107270252):0.31993068332702435,((((t62:0.26198577693113023,t63:0.074566215693130211):0.67744301337594315,(t64:0.50253235438884525,(t65:0.51274900391123579,t66:0.050679697701235815):0.33369421002460942):0.15783622697422817):0.18312190356821767,((t67:0.20222741741913003,t68:0.20222741741913003):0.91028456962164195,t69:0.25100272309877203):0.24348270355151902):0.40061402918154676,t70:1.0840947410948378):0.12441149464902379):0.28945582898809308,t55:0.5171050973489546):0.033998823044013804,(t53:1.5622160953459281,t54:0.45354286535292809):0.64225877110904039):0.15961282823441003):0.084634713555292951,(((t100:1.7334443829276431,t101:0.052581071079643049):0.094900651252387558,(((t95:0.17519089966831314,(((t98:0.61521432726799141,t97:0.3979694680019914):0.024351082057738616,t96:0.22167123846073):0.33083576993953034,t99:0.22147949112826026):0.089858618124052825):0.091917553028688648,(((t79:0.053797095265088135,t80:0.11325491891908812):0.41234882946582985,t81:0.839385334089918):0.5581473615051693,((t94:0.042690784653367952,(((((t88:0.020810322560401773,t89:0.36966201815440175):0.34624205328005225,t91:0.60434161665345398):0.013703001980422069,t90:0.21516325630987609):0.050861539481971141,t92:0.19475086727184721):0.16772652426292933,t93:0.16639032090877659):0.31868235103759135):0.1104217681615407,(((t82:0.18509516209268395,t83:0.15677082660168395):0.83864164212189296,(t84:0.39552251220482876,t85:0.044831174957828734):0.62821429200974821):0.13938013439395247,(t87:0.39768696824943839,t86:0.10779749141143835):0.02884599766209095):0.21418231775037921):0.30536135263317865):0.024503690165914582):0.37968211279845421,(t71:0.36468729842086645,(((t74:0.0037530782101389271,(t73:0.15233184331264482,t75:0.17249942362364479):0.10352025141449417):0.18144435136693238,(t76:0.25098416120240286,t77:0.59825872802540281):0.32260106913266851):0.20260573181344976,(t78:0.93090234989359666,t72:0.086402145837596755):0.046177651037924372):0.34118436777134531):0.28494965519758964):0.030792065460574669):0.14891451038132031,(t102:0.64517274761011922,(t103:0.59497284180964605,(t104:0.081872316975212356,(t105:0.16958165763827798,t106:0.23343068429127797):0.62100033639093433):0.63403549426543371):0.60832069647047327):0.04286536693323173):0.18216942044632045):0.27026800368562665,t107:1.1462722694012981):0.3560590987243204):0.034929245275665544):0.3098159376050611,((((((t116:0.14023078365478669,t117:0.32595918454078654):0.4459954865066309,t114:1.5599224226504176):0.011681257972739889,t115:1.8062205224541574):0.16441176151658832,((t108:0.043077778030421676,(t109:0.13286378591358886,t110:0.28049578665158886):0.43022348299583285):0.34244440325780745,(t111:0.80525189732000735,(t112:0.3770066354695969,t113:0.41765136762159694):0.52389610431141043):0.023433999663221794):0.8896134670245166):0.035163583936085097,(t118:0.46625823767270291,(t119:0.73709484055742658,t120:0.13153258589642647):0.62685007672627635):0.10952972932912797):0.32164036218074044,(t121:1.893587163498651,(t122:0.15434704302837288,((t123:0.22688734067024274,t124:0.71141411067124272):0.24739792119036907,t125:0.63550878878561179):0.30729182441976111):0.56500387602827806):0.43384906658892031):1.0923584634477739):0.65070110010670845,t126:0.34576338188805344):0.1245016055180681,(t127:1.427390394972238,((((((t133:0.26274998683006945,t134:0.39151282405506949):0.38902467840285904,((t131:0.75004676543793569,t132:0.77568081913693576):0.21951594448050327,(t129:0.11561844946910732,t130:0.12441641067210732):0.72016522340333167):0.21230573959348953):0.015404251560747984,t128:0.0112840385406765):0.56552579501413747,(((((((t137:0.16543824986325142,t138:0.13779871009825143):0.3436443955887476,t139:0.47253282509699901):0.18530929923541128,t140:0.31084852252341028):0.055195545735802765,(t135:0.49216138103145124,t136:0.32238867082545125):0.2574261093917618):0.55354724374245767,t154:0.93821526423167079):0.078415455117462729,((t141:0.91175453941868834,(t147:1.0854996608971428,(t148:1.0151259125579377,((t152:0.33917595159837421,t153:0.021901443122374242):0.60638892604094641,((t150:0.34727878464433926,t151:0.53662019914633929):0.12213604023639779,t149:0.76959140913873703):0.1759734685005836):0.069561034918617093):0.12438561795720515):0.11513971372054543):0.023289716059928356,((t143:0.51220738005208277,t142:0.51118235703508275):0.064819765410523589,((t144:0.082554159237284486,t145:0.60984029136228446):0.072959060254330521,t146:0.68279935161661498):0.0045979908749913534):0.59054361780401032):0.10360922898751679):0.22087165556557076,((t155:1.0723892019091972,(t156:0.027087386158330673,t157:0.11183369638533064):0.62712893503386646):0.26711282442547968,t158:0.0038625575456767702):0.1815832570510274):0.26433920508110975):0.46104930020610224,(((t164:0.003919059111799017,(t165:1.4592332755003985,t166:0.80349669821939862):0.015488204026400387):0.1865320623501121,((t160:0.34737727698230036,(t161:0.20032685999379096,t162:0.065535580310790958):0.39373167865450942):0.43736036832377478,t163:0.20872054469707513):0.77985432448683589):0.04176563999387195,(t167:0.52032228813024473,t159:0.054353154549244609):0.016310394735538303):0.47477147868313319):0.43678267310191865,(((((((t192:0.25814407336995948,t193:0.44307349563395948):0.99448948466446419,t194:0.10309472063842362):0.3181045630913375,((((t186:0.6614732544238795,t187:0.69000152490587952):0.61612707815742085,t188:0.17267883301630027):0.019393779770995989,(t189:0.25429136046162598,t190:0.25196010758862597):0.86747409352167038):0.038555834429090829,t185:1.2051795945813872):0.36289134528637401):0.020882678421364265,(((t197:0.26296652453908231,t198:0.63159002189708235):0.70443757100751103,(t195:0.46588212400952189,t196:0.23335379079452201):0.45548820134107149):0.10079300170179639,t191:1.4606158911173899):0.0036561268617356646):0.3438924556993368,(t199:0.11556568606958506,t200:1.1686771514925849):0.55676715781587727):0.36648030198019654,((t170:0.088898453364481878,((t176:0.51594035812519712,(t177:0.040967232601282169,t178:0.12059295351728216):0.39534740460791495):0.37661784921020591,((t172:0.7677712203629089,(t173:0.70012539018179876,(t174:0.29612194262459235,t175:0.46069848349759235):0.23942690668420641):0.14920053126711019):0.017544861779101639,t171:0.39438170172101061):0.025687424107392443):1.382100369704079):0.037704752369811523,(t168:0.051534060271615889,t169:0.71051314333561577):0.030157074682677809):0.25061893013836523):0.032030462248286984,((t179:0.44641423218794973,t180:0.25848615670694974):0.65046940620177673,(((t182:0.53812474195137106,t183:0.23814584372937103):0.084976575170560897,t181:0.089156305054931995):0.3253485556547876,t184:0.31632982686171951):0.12907887495500692):1.4981290834062193):0.16958030144188907):0.39391240567840313):1.0364919702438837):0.12737051830850987):0.43409520363028076):0.29617786497809373,(((((((((t3:0.51022259210555787,t4:0.47965102643655788):0.51854674830952074,((t5:0.85952844912482163,t6:0.57182754465582164):0.39620910905931761,((t7:0.12630443850021214,t8:0.055446775608212151):0.032622159463567779,t9:0.18536026984777992):1.3240778766253594):0.1224544432789394):0.35789045812296982,t10:1.0729055641820484):0.83309500219473565,(t1:0.30499121525368889,t2:0.091183949825688781):0.53745528515509511):0.16875737875603969,t0:0.082822630534823638):0.19110033795052583,(((t11:0.58692856092433576,(t12:0.063817449784012159,t13:0.22887276444801216):1.8289996946583236):0.41308588656625256,((t16:0.71525152810014236,t17:0.73685533918914237):0.23245086044307905,(t14:0.1672868456440173,t15:0.51947503172901732):0.25858708767820415):0.048672820244366921):0.56181858080794367,t18:0.19132077561953187):0.14995884029581763):0.20537594554277172,(t19:0.34447850723769902,t20:0.40925032714869891):0.63376307666942244):0.47559880044268388,(t22:0.49713652681583076,t21:0.19810427353783044):0.082266464604974665):0.65241230323963739,((((((t23:0.0086169732768539564,((t24:0.10513868128197623,t25:0.083138929545976237):0.20152565113060228,t26:0.11820760436357847):0.21864873768827531):0.20325343749551794,t27:0.15313110723237178):0.11447192037297094,((t28:0.24595369328269112,t29:0.7618606433726911):0.68107049568044475,(t32:1.014102877368743,(t30:1.1830159020087925,t31:0.36237026408679252):0.2708905270619506):0.11901399054239281):0.19249399375820686):0.37767703204020275,t33:1.3754170564505455):0.15955794601653972,t34:0.34080863349608514):1.2401917658593566,t35:0.11263036050544173):0.97328165871400074):0.53651817007556346);</newick>
+	<treeModel id="treeModel">
+		<newick idref="tree"/>
+		<rootHeight>
+			<parameter id="treeModel.rootHeight"/>
+		</rootHeight>
+		<nodeHeights internalNodes="true">
+			<parameter id="treeModel.internalNodeHeights"/>
+		</nodeHeights>
+	</treeModel>
+	<parameter id="lambda" value="2.862852519484428 1.7431679510256581 1.8040863897431907" lower="0"/>
+	<parameter id="mu" value="1.7826456861775548 0.9564626133922274 1.7085049752530017" lower="0"/>
+	<parameter id="psi" value="0.5334389416087361 0.5141488642788463 0.19569177389935463" lower="0"/>
+	<parameter id="migration" value="0.16773895777909764 0.09410157526329861 0.15648821480193045 1.91825197993821E-4 0.06430819358163842 0.15255816228166996" lower="0"/>
+	<parameter id="cross" value="0.08805448454720115 0.4120418244171335 0.41030201219133766 0.7388347290544718 0.11992240512402547 0.40681778329660734" lower="0"/>
+	<parameter id="removal" value="1.00000000000 1.00000000000 1.00000000000"/>
+	<parameter id="rho" value="0.0500000000000 0.0500000000000 0.0500000000000"/>
+	<parameter id="freqs" value="0.333333333333 0.333333333333 0.333333333333"/>
+	<multiTypeBirthDeathSerialSampling id="mtbdModel" units="years" types="0 1 2" typeAttribute="type" extinctionGridSize="2118" maxAge="10.5883653400" finalSampleOffset="0.00000000000">
+		<birthRate>
+			<parameter idref="lambda"/>
+		</birthRate>
+		<deathRate>
+			<parameter idref="mu"/>
+		</deathRate>
+		<samplingRate>
+			<parameter idref="psi"/>
+		</samplingRate>
+		<treatmentProbability>
+			<parameter idref="removal"/>
+		</treatmentProbability>
+		<samplingProbability>
+			<parameter idref="rho"/>
+		</samplingProbability>
+		<migrationRate>
+			<parameter idref="migration"/>
+		</migrationRate>
+		<birthRateAmongTypes>
+			<parameter idref="cross"/>
+		</birthRateAmongTypes>
+		<rootFrequencies>
+			<parameter idref="freqs"/>
+		</rootFrequencies>
+	</multiTypeBirthDeathSerialSampling>
+	<speciationLikelihood id="mtbd">
+		<model>
+			<multiTypeBirthDeathSerialSampling idref="mtbdModel"/>
+		</model>
+		<speciesTree>
+			<treeModel idref="treeModel"/>
+		</speciesTree>
+	</speciationLikelihood>
+	<assertEqual tolerance="1e-6" verbose="true" charactersToStrip="\[\],">
+		<message>log likelihood of mtbd</message>
+		<actual regex="lnL:\s(.*?)\n">
+			<report>
+				<speciationLikelihood idref="mtbd"/>
+			</report>
+		</actual>
+		<expected>-1182.8121303137834</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.birthRate.gradient" wrtParameter="birthRate">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>birthRate gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.birthRate.gradient"/>
+			</report>
+		</actual>
+		<expected>[ -3.5356233909617854, 3.0986079726788405, 4.6498729930516856]</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.deathRate.gradient" wrtParameter="deathRate">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>deathRate gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.deathRate.gradient"/>
+			</report>
+		</actual>
+		<expected>[ 1.5691344410315406, -2.3854978472994066, -2.527633525747737]</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.samplingRate.gradient" wrtParameter="samplingRate">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>samplingRate gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.samplingRate.gradient"/>
+			</report>
+		</actual>
+		<expected>[ -3.113197208992407, -13.505002459026121, 19.800483632258917]</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.birthRateAmongTypes.gradient" wrtParameter="birthRateAmongTypes">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>birthRateAmongTypes gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.birthRateAmongTypes.gradient"/>
+			</report>
+		</actual>
+		<expected>[ -6.637885330281195, 6.523517654732359, -0.5275910241556271, 1.2296879655377655, 10.481006742105833, 2.8041710031170037]</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.migrationRate.gradient" wrtParameter="migrationRate">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>migrationRate gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.migrationRate.gradient"/>
+			</report>
+		</actual>
+		<expected>[ -1.9465286442267893, 5.459684396636603, 1.9537545966040673, -2.146531582956641, 7.040096381347036, -0.23519452954769413]</expected>
+	</assertEqual>
+	<multiTypeBirthDeathGradient id="mtbd.nodeHeight.gradient" wrtParameter="nodeHeight">
+		<speciationLikelihood idref="mtbd"/>
+	</multiTypeBirthDeathGradient>
+	<assertEqual tolerance="1e-6" toleranceType="relative" verbose="true" charactersToStrip="\[\],">
+		<message>nodeHeight gradient of mtbd</message>
+		<actual regex="analytic:\s(.*?)\n">
+			<report>
+				<multiTypeBirthDeathGradient idref="mtbd.nodeHeight.gradient"/>
+			</report>
+		</actual>
+		<expected>[ -2.9046440533674165, -3.2665671839548795, -3.3651928824798185, -4.362026035599532, -1.7583706957554701, -3.127920732280433, -1.7203669168292093, -1.6443327657882418, -1.806381210864712, -1.3969271942574117, -2.1490977137782714, -2.792375445124192, -2.00678438993435, 1.6694929062581538, -2.2687923148178295, -3.222001182296026, -2.419377663641065, 1.161891188524463, -0.031124272435840927, -1.041680624945226, -2.1104922012721414, -0.6060869017724404, -2.392746253158233, -1.4186353728310832, -2.410628087025977, -1.8043630734331633, -2.74940444408502, -1.9073100614966338, -2.834082598845383, -3.2642002590765307, -2.0035517156435914, -2.7066689336084133, -2.8868856626752986, -3.0286727031770324, -3.1100159518842436, -2.5714161413703107, -1.3457814567291262, -1.388310419278823, -2.405180846815214, -1.602662231822964, 1.5199541549251636, -2.213358552112319, -2.8754614655580903, 2.204365017829943, -1.4388128324323133, -2.227824308107279, -0.34562962247655316, -2.5691450140248984, -2.9431394198789227, -2.6926662522110174, -3.126609391445734, 0.4778021992731869, 0.17604547018971672, -2.555950224173605, -1.7328400034569555, -2.8517214144797625, -2.9081527282851054, -3.102570818515531, -3.132371037659778, -3.1747633411310425, 0.3526163074603649, -0.9877863503604649, -2.832330049927067, -2.994211506318573, -3.2964458324630557, -4.352874646234001, -1.9413318567599704, -2.506041346268022, -1.706868793769573, -2.7782314184957224, -1.9026347377796498, -2.0285952716132547, -1.094587513680183, -2.387305454491657, -1.7544211761253576, -2.5350988841356266, -3.540021408618159, -1.9069253340201429, -2.3369678474507283, -2.5732577540694566, -2.299492223225004, -0.8456192160631476, -2.496213788067503, -3.717961090795301, -2.016875062931901, -2.2063628257980747, -2.202148506251744, -2.081306337389887, -0.7599246222876653, -1.1197174157710075, -1.087535569434003, -1.5296875332990651, -1.8076146598565548, -2.0084760043105923, -0.893407838947659, -1.312759272107755, -0.17156871912454363, -1.6917255329109502, -2.3306414627271006, -2.81610450794574, -0.8767674622428355, -1.4280113728810713, -1.001525758839974, -1.8156264750664433, -1.8784463020569457, -1.9991101396064488, -2.1910568482123662, -1.2423534259524733, -0.45688303806522435, -1.3247987577246068, -1.6542980216304026, -2.592583107232071, -1.1810354660778446, -1.6747428636126542, -2.1191111508393163, -0.8755555308552934, -2.3668123172981, -2.3149048791515425, -1.9385073064076161, -1.264680430390619, 1.2203305600812109, -0.18224426237596647, -1.747159135521132, -1.9565448796115614, -1.6930048376067073, -2.214140270567056, -2.4377048749575074, 0.18431462268250404, -1.8838879664168733, -0.9982048410674593, -2.3004760492310883, -1.5394663294931705, -1.7425043024040434, -2.0555534678212224, -2.3750220116760192, -3.003185396135467, -0.9044524053380751, -2.908000455505982, -1.9585905576237446, -2.1568159106751605, -1.6448023954552429, -2.361807673353136, -0.44260358883260226, -1.2012772148857005, -1.0149804332394452, -0.9324837788461489, -0.8927550816038079, -1.8646049781276528, -1.161590376693058, -2.3330901170171185, -2.6300762870662284, -2.87282516791342, -2.490899642057717, 0.0028071094087675497, -1.1667113406285448, -1.9076383814276316, -0.9217360496449356, -1.7643237939914673, -2.2998312323449133, -2.5427550084131036, -2.15125176337184, -2.107174867531828, -2.0441411775361495, -2.1646155342741906, -1.9005625849473102, -1.3468619518423748, -0.6039530628265096, -1.4370846381154034, -2.2892952706452614, -1.714848695408289, -2.325368514072697, -0.30998783881218106, -2.3059093955916388, -2.55263131473197, -1.4508351803088049, -2.6272782711004607, -3.3268961248663, -1.8110812634938847, -1.4316451650144155, -2.8075131052710645, -1.9928571711467478, -2.1801286775497952, -2.7605153080424687, -2.4660715705489524, -2.812882399121597, -2.7680277728208758, -2.3801999749010156, -3.2457950710103063, -0.9646625089362106, -2.039095037977913, -1.9856492806138122, -1.550579059803156, -2.6911249415599006, -1.895076319161991, -1.5923162155540873, -2.03389720376336, -1.9809311872335378, -1.93571576342306, -2.1466926780038396, -4.408396858671081]</expected>
+	</assertEqual>
+</beast>

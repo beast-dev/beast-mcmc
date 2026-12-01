@@ -215,6 +215,10 @@ public class SpeciationLikelihood extends AbstractModelLikelihood implements Rep
         return speciationModel;
     }
 
+    public Tree getTree() {
+        return tree;
+    }
+
     // **************************************************************
     // Units IMPLEMENTATION
     // **************************************************************

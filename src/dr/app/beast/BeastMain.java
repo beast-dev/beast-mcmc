@@ -812,6 +812,10 @@ public class BeastMain {
         if (arguments.hasOption("beagle_opencl")) {
             beagleFlags |= BeagleFlag.FRAMEWORK_OPENCL.getMask();
         }
+        if (arguments.hasOption("beagle_CPU") || arguments.hasOption("beagle_GPU")
+                || arguments.hasOption("beagle_cuda") || arguments.hasOption("beagle_opencl")) {
+            System.setProperty("beagle.resource.asked", Boolean.TRUE.toString());
+        }
         if (!arguments.hasOption("beagle_SSE_off")) {
             beagleFlags |= BeagleFlag.VECTOR_SSE.getMask();
         } else {

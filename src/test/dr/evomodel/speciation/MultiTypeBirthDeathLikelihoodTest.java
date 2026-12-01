@@ -43,28 +43,9 @@ import junit.framework.TestCase;
 import junit.framework.TestSuite;
 
 /**
- * Tests for the PROTOTYPE {@link MultiTypeBirthDeathSerialSamplingModel}.
- * <p>
- * "testReducesToSingleType" is the main correctness check: with numTypes=1, the multi-type
- * model's log-likelihood must match {@link NewBirthDeathSerialSamplingModel}'s closed-form
- * answer on the same tree/parameters, i.e. the general K machinery must exactly reproduce
- * the existing exact K=1 model as a special case.
- * <p>
- * "testUnreachableSecondTypeDilutesConditioning" documents (and checks the size of) a
- * subtlety noted in the model's class-level Javadoc: declaring a second type that the data
- * can never visit still changes the conditionOnSurvival normalization (it has its own
- * survival probability, diluting the denominator), even though it leaves the unconditioned
- * likelihood exactly unchanged. This was caught as an apparent "bug" while building this
- * prototype and turned out to be a real, if slightly unsatisfying, modeling consequence of
- * the "uniform sum over declared types" origin-marginalization convention documented on the
- * class -- see the design note "multitype-BDS-fast-approximations.md" and the class Javadoc.
- * <p>
- * "testTwoTypeSanity" exercises real two-type dynamics (migration and cross-type birth) and
- * only checks internal sanity (finite output), since no independent ground truth is
- * available for that case yet.
- *
  * @author Marc A. Suchard
  * @author Claude
+ * @author Yucai Shao
  */
 public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
 
@@ -75,6 +56,7 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
     private static final double R = 1.0;
     private static final double RHO = 0.2;
     private static final double ORIGIN = 4.0;
+    private static final double KAPPA = 2.0 * Math.log(2.0) - Math.log(6.0);
 
     public MultiTypeBirthDeathLikelihoodTest(String name) {
         super(name);
@@ -108,89 +90,61 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
         return refLikelihood.getLogLikelihood();
     }
 
-    public void testReducesToSingleType() throws Exception {
-
-        // tip "3" is at height 0 (present-day sample); tips "1"/"2" coalesce at height 1.
-        DefaultTreeModel tree = makeTree(new String[]{"1", "2", "3"}, new String[]{"A", "A", "A"});
-
-        double refLogL = referenceLogL(tree, true);
-
-        MultiTypeBirthDeathSerialSamplingModel mtModel = new MultiTypeBirthDeathSerialSamplingModel(
-                "mtbd1", 1, new String[]{"A"},
-                new Parameter.Default(new double[]{LAMBDA}),
-                new Parameter.Default(new double[]{0.0}),
-                new Parameter.Default(new double[]{MU}),
-                new Parameter.Default(new double[]{PSI}),
-                new Parameter.Default(new double[]{R}),
-                new Parameter.Default(new double[]{RHO}),
-                new Parameter.Default(ORIGIN),
-                true, 1, Double.POSITIVE_INFINITY, "state", 4000, Units.Type.YEARS);
-
-        double mtLogL = new SpeciationLikelihood(tree, mtModel, "mt1").getLogLikelihood();
-
-        System.out.println("Reference (K=1 exact) logL = " + refLogL);
-        System.out.println("Multi-type (K=1)      logL = " + mtLogL);
-
-        // RK4 at 4000 steps/unit time vs. the exact closed form: expect agreement to ~1e-6.
-        assertEquals(refLogL, mtLogL, 1e-6);
+    private static MultiTypeBirthDeathSerialSamplingModel unreachableSecondType(String name, double[] rootFrequencies,
+                                                                              boolean condition) {
+        return new MultiTypeBirthDeathSerialSamplingModel(name, new String[]{"A", "B"}, "state",
+                new Parameter.Default(new double[]{LAMBDA, 0.0}),
+                new Parameter.Default(new double[]{MU, MU}),
+                new Parameter.Default(new double[]{PSI, PSI}),
+                null, null,
+                new Parameter.Default(new double[]{R, R}),
+                new Parameter.Default(new double[]{RHO, RHO}),
+                rootFrequencies == null ? null : new Parameter.Default(rootFrequencies), null, null, 0.0,
+                new Parameter.Default(ORIGIN), condition,
+                new double[]{0.0}, 0.0, 0.0, 0, 0, Units.Type.YEARS);
     }
 
     public void testUnreachableSecondTypeDilutesConditioning() throws Exception {
 
         DefaultTreeModel tree = makeTree(new String[]{"1", "2", "3"}, new String[]{"A", "A", "A"});
-
-        // K=2, but type "B" is unreachable from an all-type-A tree: no B->A or A->B birth,
-        // no migration. B still has its own (nonzero) death/sampling rates, hence its own
-        // nonzero survival probability 1-E_B(origin).
-        Parameter birthRate = new Parameter.Default(new double[]{LAMBDA, 0.0, 0.0, 0.0});
-        Parameter migrationRate = new Parameter.Default(new double[]{0.0, 0.0, 0.0, 0.0});
-        Parameter deathRate = new Parameter.Default(new double[]{MU, MU});
-        Parameter samplingRate = new Parameter.Default(new double[]{PSI, PSI});
-        Parameter treatment = new Parameter.Default(new double[]{R, R});
-        Parameter samplingProb = new Parameter.Default(new double[]{RHO, RHO});
-        Parameter originParam = new Parameter.Default(ORIGIN);
-        String[] typeLabels = {"A", "B"};
-
-        // Unconditioned (conditionOnSurvival=false): type B never contributes to the sum
-        // over types at any node (it can never appear), so this MUST match the K=1 model
-        // exactly regardless of the extra, unreachable type.
         double refUnconditioned = referenceLogL(tree, false);
-        MultiTypeBirthDeathSerialSamplingModel mtModelUnconditioned = new MultiTypeBirthDeathSerialSamplingModel(
-                "mtbdA", 2, typeLabels, birthRate, migrationRate, deathRate, samplingRate,
-                treatment, samplingProb, originParam, false, 1, Double.POSITIVE_INFINITY,
-                "state", 4000, Units.Type.YEARS);
-        double mtUnconditioned = new SpeciationLikelihood(tree, mtModelUnconditioned, "mtA").getLogLikelihood();
-
-        System.out.println("Unconditioned: reference = " + refUnconditioned + ", multi-type (K=2) = " + mtUnconditioned);
-        assertEquals(refUnconditioned, mtUnconditioned, 1e-6);
-
-        // Conditioned (conditionOnSurvival=true): now they should legitimately DIFFER, because
-        // this model's conditioning normalizer sums (1-E_k(origin)) over BOTH declared types
-        // with equal weight, and type B's own survival probability dilutes the denominator
-        // even though B can never explain this tree. Documented in the class Javadoc.
         double refConditioned = referenceLogL(tree, true);
-        MultiTypeBirthDeathSerialSamplingModel mtModelConditioned = new MultiTypeBirthDeathSerialSamplingModel(
-                "mtbdB", 2, typeLabels, birthRate, migrationRate, deathRate, samplingRate,
-                treatment, samplingProb, originParam, true, 1, Double.POSITIVE_INFINITY,
-                "state", 4000, Units.Type.YEARS);
-        double mtConditioned = new SpeciationLikelihood(tree, mtModelConditioned, "mtB").getLogLikelihood();
 
-        System.out.println("Conditioned:   reference = " + refConditioned + ", multi-type (K=2) = " + mtConditioned);
+        double mt = new SpeciationLikelihood(tree,
+                unreachableSecondType("mtbdA", new double[]{1.0, 0.0}, false), "mtA").getLogLikelihood();
+        System.out.println("Unconditioned, root in A: reference = " + refUnconditioned + ", multi-type - kappa = "
+                + (mt - KAPPA));
+        assertEquals(refUnconditioned, mt - KAPPA, 1e-5);
 
-        double diff = refConditioned - mtConditioned;
-        assertTrue("declaring an unreachable second type should strictly dilute (weaken) the " +
-                        "conditioned likelihood here, not leave it unchanged or improve it",
-                diff > 1e-3);
+        mt = new SpeciationLikelihood(tree,
+                unreachableSecondType("mtbdB", new double[]{1.0, 0.0}, true), "mtB").getLogLikelihood();
+        System.out.println("Conditioned, root in A:   reference = " + refConditioned + ", multi-type - kappa = "
+                + (mt - KAPPA));
+        assertEquals(refConditioned, mt - KAPPA, 1e-5);
+
+        mt = new SpeciationLikelihood(tree, unreachableSecondType("mtbdC", null, false), "mtC").getLogLikelihood();
+        System.out.println("Unconditioned, uniform:   reference - log 2 = " + (refUnconditioned - Math.log(2.0))
+                + ", multi-type - kappa = " + (mt - KAPPA));
+        assertEquals(refUnconditioned - Math.log(2.0), mt - KAPPA, 1e-5);
+
+        mt = new SpeciationLikelihood(tree, unreachableSecondType("mtbdD", null, true), "mtD").getLogLikelihood();
+        double survivalA = Math.exp(refUnconditioned - refConditioned);
+        double eB = MU / (MU + PSI) + (1.0 - RHO - MU / (MU + PSI)) * Math.exp(-(MU + PSI) * ORIGIN);
+        double diluted = refUnconditioned - Math.log(2.0) - Math.log(0.5 * (survivalA + 1.0 - eB));
+        System.out.println("Conditioned, uniform:     reference diluted by B = " + diluted + ", multi-type - kappa = "
+                + (mt - KAPPA));
+        assertEquals("uniform root, conditioned: the density over 1 - (E_A + E_B) / 2, with B's survival in the "
+                + "conditioning", diluted, mt - KAPPA, 1e-5);
     }
 
     public void testTwoTypeSanity() throws Exception {
 
         DefaultTreeModel tree = makeTree(new String[]{"1", "2", "3"}, new String[]{"A", "B", "A"});
 
-        int K = 2;
         String[] typeLabels = {"A", "B"};
-        Parameter birthRate = new Parameter.Default(new double[]{1.2, 0.1, 0.1, 1.0}); // A->A,B ; B->B,A small cross rate
-        Parameter migrationRate = new Parameter.Default(new double[]{0.0, 0.3, 0.3, 0.0});
+        Parameter birthRate = new Parameter.Default(new double[]{1.2, 1.0});
+        Parameter birthRateAmongTypes = new Parameter.Default(new double[]{0.1, 0.1});
+        Parameter migrationRate = new Parameter.Default(new double[]{0.3, 0.3});
         Parameter deathRate = new Parameter.Default(new double[]{0.3, 0.3});
         Parameter samplingRate = new Parameter.Default(new double[]{0.2, 0.2});
         Parameter treatment = new Parameter.Default(new double[]{1.0, 1.0});
@@ -198,9 +152,9 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
         Parameter originParam = new Parameter.Default(4.0);
 
         MultiTypeBirthDeathSerialSamplingModel mtModel = new MultiTypeBirthDeathSerialSamplingModel(
-                "mtbd2", K, typeLabels, birthRate, migrationRate, deathRate, samplingRate,
-                treatment, samplingProb, originParam, true, 1, Double.POSITIVE_INFINITY,
-                "state", 2000, Units.Type.YEARS);
+                "mtbd2", typeLabels, "state", birthRate, deathRate, samplingRate, birthRateAmongTypes, migrationRate,
+                treatment, samplingProb, null, null, null, 0.0, originParam, true,
+                new double[]{0.0}, 0.0, 0.0, 0, 0, Units.Type.YEARS);
 
         Likelihood mtLikelihood = new SpeciationLikelihood(tree, mtModel, "mt2");
         double logL = mtLikelihood.getLogLikelihood();

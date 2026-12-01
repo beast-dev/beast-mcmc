@@ -151,6 +151,7 @@ ${extra_release_tag}</echo>
             <include name="test/dr/**"/>
             <!-- compile BASTA factory classes -->
             <include name="beagle/basta/*.class"/>
+            <include name="beagle/mtbd/*.class"/>
         </javac>
         <!-- Copy runtime parser/config resources needed when running tests from ${build}. -->
         <copy todir="${build}">
@@ -177,6 +178,7 @@ ${extra_release_tag}</echo>
             </manifest>
             <fileset dir="${build}">
                 <include name="beagle/basta/*.class"/>
+                <include name="beagle/mtbd/*.class"/>
                 <include name="dr/app/beast/**/*.class"/>
                 <!--<include name="dr/app/beastdev/**/*.class"/>-->
                 <include name="dr/app/beauti/**/*.class"/>

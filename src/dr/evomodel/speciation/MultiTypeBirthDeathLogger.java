@@ -1,0 +1,760 @@
+/*
+ * MultiTypeBirthDeathLogger.java
+ *
+ * Copyright © 2002-2024 the BEAST Development Team
+ * http://beast.community/about
+ *
+ * This file is part of BEAST.
+ * See the NOTICE file distributed with this work for additional
+ * information regarding copyright ownership and licensing.
+ *
+ * BEAST is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ *  BEAST is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with BEAST; if not, write to the
+ * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+ * Boston, MA  02110-1301  USA
+ *
+ */
+
+package dr.evomodel.speciation;
+
+import dr.evolution.tree.NodeRef;
+import dr.evolution.tree.Tree;
+import dr.evolution.tree.TreeTrait;
+import dr.evolution.tree.TreeTraitProvider;
+import dr.inference.loggers.LogColumn;
+import dr.inference.loggers.Loggable;
+import dr.inference.loggers.NumberColumn;
+import dr.inference.model.AbstractModel;
+import dr.inference.model.Likelihood;
+import dr.inference.model.Model;
+import dr.inference.model.Variable;
+import dr.math.MathUtils;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.DoubleSupplier;
+import java.util.function.ToDoubleFunction;
+import java.util.logging.Logger;
+
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_HIDDEN_KEPT;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_HIDDEN_SAME;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_HIDDEN_SWITCH;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_MIGRATION;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_NODE_CROSS;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_NODE_SAME;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_OBSERVED_TIME;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNOBSERVED_CROSS;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNOBSERVED_DEATH;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNOBSERVED_MIGRATION;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNOBSERVED_SAME;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNOBSERVED_TIME;
+import static dr.evomodel.speciation.MultiTypeBirthDeathLikelihood.COUNT_UNSAMPLED_AT_PRESENT;
+
+/**
+ * @author Yucai Shao
+ */
+public class MultiTypeBirthDeathLogger extends AbstractModel implements Loggable, TreeTraitProvider {
+
+    public static final String HISTORY_PREFIX = "mtbdHistoryLogger";
+
+    public static final String COUNTS_PREFIX = "mtbdEventCounts";
+
+    public static final String NODE_TYPE_TRAIT = "mtbd.type";
+
+    public static final String MIGRATIONS_TRAIT = "mtbd.migrations";
+
+    private static final byte MIGRATION = 0, HIDDEN_BIRTH = 1;
+
+    private final MultiTypeBirthDeathSerialSamplingModel model;
+    private final List<Tree> trees;
+    private final boolean histories;
+    private final int typeCount;
+    private boolean failed;
+    private boolean warned;
+
+    public MultiTypeBirthDeathLogger(String name, List<Likelihood> likelihoods, boolean histories) {
+        super(name);
+        List<SpeciationLikelihood> leaves = MultiTypeBirthDeathSerialSamplingModel.speciationLikelihoods(likelihoods);
+        this.model = (MultiTypeBirthDeathSerialSamplingModel) leaves.get(0).getSpeciationModel();
+        this.trees = MultiTypeBirthDeathSerialSamplingModel.treesOf(leaves);
+        if (histories && trees.size() != 1) {
+            throw new IllegalArgumentException("a history logger takes one tree, not " + trees.size());
+        }
+        this.histories = histories;
+        this.typeCount = model.getTypeCount();
+        int routes = typeCount * (typeCount - 1);
+        this.migrationCounts = histories ? new double[routes] : null;
+        this.hiddenCrossBirths = histories ? new double[routes] : null;
+        this.cladogeneticBirths = histories ? new double[routes] : null;
+        this.timeInType = histories ? new double[typeCount] : null;
+        this.integral = histories ? new double[typeCount] : null;
+        this.extinction = histories ? new double[typeCount] : null;
+        this.density = histories ? new double[typeCount] : null;
+        this.generated = histories ? new double[typeCount] : null;
+        this.shift = histories ? new double[typeCount] : null;
+        this.jumpRates = histories ? new double[typeCount] : null;
+        this.jumpWeights = histories ? new double[typeCount] : null;
+        this.rootWeights = histories ? new double[typeCount] : null;
+        this.pairWeights = histories ? new double[typeCount * typeCount] : null;
+        this.readLower = histories ? new double[READ_SLOTS] : null;
+        this.readUpper = histories ? new double[READ_SLOTS] : null;
+        this.readBottom = histories ? new double[READ_SLOTS][] : null;
+        this.readFirstBlock = histories ? new int[READ_SLOTS] : null;
+        this.readPieces = histories ? new int[READ_SLOTS] : null;
+        this.readKnot = histories ? new double[READ_SLOTS][][] : null;
+        this.readLogScale = histories ? new double[READ_SLOTS][] : null;
+        this.readTop = histories ? new double[READ_SLOTS][typeCount] : null;
+        addModel(model);
+        for (Tree tree : trees) {
+            if (tree instanceof Model) addModel((Model) tree);
+        }
+    }
+
+    public int getTreeCount() { return trees.size(); }
+
+    @Override
+    public LogColumn[] getColumns() {
+        return histories ? historyColumns() : countColumns();
+    }
+
+    @Override
+    public TreeTrait[] getTreeTraits() {
+        return histories ? new TreeTrait[]{nodeTypeTrait, migrationsTrait} : new TreeTrait[0];
+    }
+
+    @Override
+    public TreeTrait getTreeTrait(String key) {
+        for (TreeTrait trait : getTreeTraits()) if (trait.getTraitName().equals(key)) return trait;
+        return null;
+    }
+
+    private void clear() {
+        drawn = false;
+        counts = null;
+        failed = false;
+    }
+
+    private void warn(RuntimeException e) {
+        if (warned) return;
+        warned = true;
+        String what = histories ? "the type history failed" : "the event counts failed";
+        Logger.getLogger("dr.evomodel").info("WARNING: " + prefix() + ": " + what + " at this state (" + e
+                + "); NaN is logged for it. This warning is given once.");
+    }
+
+    private String prefix() {
+        if (getId() != null) return getId();
+        return histories ? HISTORY_PREFIX : COUNTS_PREFIX;
+    }
+
+    private String label(int type) {
+        return model.getTypeLabel(type);
+    }
+
+    @Override
+    protected void handleModelChangedEvent(Model changed, Object object, int index) {
+        clear();
+    }
+
+    @Override
+    protected void handleVariableChangedEvent(Variable variable, int index, Variable.ChangeType type) {
+        clear();
+    }
+
+    @Override
+    protected void storeState() { }
+
+    @Override
+    protected void restoreState() {
+        clear();
+    }
+
+    @Override
+    protected void acceptState() { }
+
+    private double[][][] counts;
+
+    private double[][][] currentCounts() {
+        if (counts == null && !failed) {
+            try {
+                double[][][] all = new double[trees.size()][][];
+                for (int t = 0; t < all.length; t++) all[t] = model.countEvents(trees.get(t));
+                counts = all;
+            } catch (RuntimeException e) {
+                failed = true;
+                warn(e);
+            }
+        }
+        return counts;
+    }
+
+    private void add(List<LogColumn> columns, String label, final ToDoubleFunction<double[][]> value) {
+        columns.add(new NumberColumn(label) {
+            @Override
+            public double getDoubleValue() {
+                double[][][] c = currentCounts();
+                if (c == null) return Double.NaN;
+                double sum = value.applyAsDouble(c[0]);
+                for (int t = 1; t < c.length; t++) sum += value.applyAsDouble(c[t]);
+                return sum;
+            }
+        });
+    }
+
+    private static double pair(double[][] c, int row, int i, int j) {
+        return c[row][i * c[COUNT_OBSERVED_TIME].length + j];
+    }
+
+    static double transmissions(double[][] c, int i, int j) {
+        return pair(c, COUNT_NODE_CROSS, i, j) + pair(c, COUNT_HIDDEN_SWITCH, i, j) + pair(c, COUNT_HIDDEN_KEPT, i, j)
+                + pair(c, COUNT_UNOBSERVED_CROSS, i, j);
+    }
+
+    static double transmissionsHiddenOnObserved(double[][] c, int i, int j) {
+        return pair(c, COUNT_HIDDEN_SWITCH, i, j) + pair(c, COUNT_HIDDEN_KEPT, i, j);
+    }
+
+    static double migrations(double[][] c, int i, int j) {
+        return pair(c, COUNT_MIGRATION, i, j) + pair(c, COUNT_UNOBSERVED_MIGRATION, i, j);
+    }
+
+    static double sameTypeBirths(double[][] c, int i) {
+        return c[COUNT_NODE_SAME][i] + c[COUNT_HIDDEN_SAME][i] + c[COUNT_UNOBSERVED_SAME][i];
+    }
+
+    private LogColumn[] countColumns() {
+        String prefix = prefix();
+        int d = model.getTypeCount();
+        List<LogColumn> columns = new ArrayList<LogColumn>();
+        for (int i = 0; i < d; i++) {
+            for (int j = 0; j < d; j++) {
+                if (i == j) continue;
+                final int a = i, b = j;
+                String route = label(i) + ".to." + label(j);
+                if (model.isCladogenetic()) {
+                    String t = prefix + ".transmissions." + route;
+                    add(columns, t, c -> transmissions(c, a, b));
+                    add(columns, t + ".atNodes", c -> pair(c, COUNT_NODE_CROSS, a, b));
+                    add(columns, t + ".hiddenOnSampled", c -> transmissionsHiddenOnObserved(c, a, b));
+                    add(columns, t + ".unsampled", c -> pair(c, COUNT_UNOBSERVED_CROSS, a, b));
+                }
+                String m = prefix + ".migrations." + route;
+                add(columns, m, c -> migrations(c, a, b));
+                add(columns, m + ".sampled", c -> pair(c, COUNT_MIGRATION, a, b));
+                add(columns, m + ".unsampled", c -> pair(c, COUNT_UNOBSERVED_MIGRATION, a, b));
+            }
+        }
+        for (int i = 0; i < d; i++) {
+            final int a = i;
+            add(columns, prefix + ".births." + label(i), c -> sameTypeBirths(c, a));
+            add(columns, prefix + ".deaths." + label(i), c -> c[COUNT_UNOBSERVED_DEATH][a]);
+            add(columns, prefix + ".unsampledAtPresent." + label(i), c -> c[COUNT_UNSAMPLED_AT_PRESENT][a]);
+            add(columns, prefix + ".hiddenTime." + label(i), c -> c[COUNT_UNOBSERVED_TIME][a]);
+        }
+        return columns.toArray(new LogColumn[0]);
+    }
+
+    private boolean drawn;
+    private int[] nodeType;
+    private final double[] migrationCounts;
+    private final double[] hiddenCrossBirths;
+    private final double[] cladogeneticBirths;
+    private final double[] timeInType;
+    private int rootNode;
+    private int rootType;
+    private int totalMigrations;
+    private boolean hasStem;
+    private int[] branchTop;
+    private int[] branchFirstJump;
+    private int[] branchJumps;
+    private double[] jumpAge = new double[16];
+    private int[] jumpAbove = new int[16];
+    private byte[] jumpMechanism = new byte[16];
+    private int jumpCount;
+
+    private boolean current() {
+        if (!drawn && !failed) {
+            try {
+                drawHistory();
+            } catch (RuntimeException e) {
+                failed = true;
+                warn(e);
+            }
+        }
+        return drawn;
+    }
+
+    private LogColumn column(String label, final DoubleSupplier value) {
+        return new NumberColumn(label) {
+            @Override
+            public double getDoubleValue() {
+                return current() ? value.getAsDouble() : Double.NaN;
+            }
+        };
+    }
+
+    private LogColumn[] historyColumns() {
+        String prefix = prefix();
+        int routes = typeCount * (typeCount - 1);
+        boolean clado = model.isCladogenetic();
+        LogColumn[] columns = new LogColumn[(clado ? 3 : 1) * routes + typeCount + 2];
+        int at = 0;
+        for (int i = 0; i < typeCount; i++) {
+            for (int j = 0; j < typeCount; j++) {
+                if (i == j) continue;
+                final int route = at;
+                columns[at++] = column(prefix + ".migrations." + label(i) + ".to." + label(j),
+                        () -> migrationCounts[route]);
+            }
+        }
+        if (clado) {
+            for (int kind = 0; kind < 2; kind++) {
+                String name = kind == 0 ? ".hiddenCrossBirths." : ".cladogeneticBirths.";
+                final boolean hidden = kind == 0;
+                int route = 0;
+                for (int i = 0; i < typeCount; i++) {
+                    for (int j = 0; j < typeCount; j++) {
+                        if (i == j) continue;
+                        final int r = route++;
+                        columns[at++] = column(prefix + name + label(i) + ".to." + label(j),
+                                () -> hidden ? hiddenCrossBirths[r] : cladogeneticBirths[r]);
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < typeCount; i++) {
+            final int type = i;
+            columns[at++] = column(prefix + ".time." + label(i), () -> timeInType[type]);
+        }
+        columns[at++] = column(prefix + ".rootType", () -> rootType);
+        columns[at] = column(prefix + ".totalMigrations", () -> totalMigrations);
+        return columns;
+    }
+
+    private final TreeTrait nodeTypeTrait = new TreeTrait.S() {
+        @Override
+        public String getTraitName() { return NODE_TYPE_TRAIT; }
+
+        @Override
+        public Intent getIntent() { return Intent.NODE; }
+
+        @Override
+        public String getTrait(Tree t, NodeRef node) {
+            return current() ? model.getTypeLabel(nodeType[node.getNumber()]) : null;
+        }
+    };
+
+    private final TreeTrait migrationsTrait = new TreeTrait.I() {
+        @Override
+        public String getTraitName() { return MIGRATIONS_TRAIT; }
+
+        @Override
+        public Intent getIntent() { return Intent.BRANCH; }
+
+        @Override
+        public Integer getTrait(Tree t, NodeRef node) {
+            return current() ? Integer.valueOf(migrationsAbove(node.getNumber())) : null;
+        }
+    };
+
+    private int migrationsAbove(int node) {
+        int branch = node == rootNode ? nodeType.length : node;
+        int first = branchFirstJump[branch];
+        if (first < 0) return 0;
+        int n = 0;
+        for (int k = 0; k < branchJumps[branch]; k++) if (jumpMechanism[first + k] == MIGRATION) n++;
+        return n;
+    }
+
+    private static final int READ_SLOTS = 2;
+
+    private MultiTypeBirthDeathFlowTable table;
+    private double[][] readWeights;
+
+    private final double[] integral;
+    private final double[] extinction;
+    private final double[] density;
+    private final double[] generated;
+    private final double[] shift;
+    private final double[] jumpRates;
+    private final double[] jumpWeights;
+    private final double[] rootWeights;
+    private final double[] pairWeights;
+
+    private final double[] readLower;
+    private final double[] readUpper;
+    private final double[][] readBottom;
+    private final int[] readFirstBlock;
+    private final int[] readPieces;
+    private final double[][][] readKnot;
+    private final double[][] readLogScale;
+    private final double[][] readTop;
+
+    void drawHistory() {
+        drawn = false;
+        Tree tree = trees.get(0);
+        MultiTypeBirthDeathLikelihood core = model.historyPass(tree);
+        table = core.getTable();
+        try {
+            readWeights = table.newReadWeights();
+            sample(core, core.getDensities(), core.getRootPrior(), tree.getNodeCount(), core.getOriginAge());
+            tally(core, core.getOriginAge());
+            foldSampledAncestorTips(tree, core);
+        } finally {
+            table = null;
+            readWeights = null;
+            Arrays.fill(readBottom, null);
+        }
+        drawn = true;
+    }
+
+    private void sample(MultiTypeBirthDeathLikelihood core, double[][] density, double[] rootPrior,
+                        int nodeCount, double originAge) {
+        if (nodeType == null || nodeType.length != nodeCount) {
+            nodeType = new int[nodeCount];
+            branchTop = new int[nodeCount + 1];
+            branchFirstJump = new int[nodeCount + 1];
+            branchJumps = new int[nodeCount + 1];
+        }
+        Arrays.fill(nodeType, 0);
+        Arrays.fill(branchTop, 0);
+        Arrays.fill(branchFirstJump, -1);
+        Arrays.fill(branchJumps, 0);
+        jumpCount = 0;
+        hasStem = false;
+
+        int operationCount = core.getOperationCount();
+        rootNode = core.postorder[operationCount - 1];
+        if (originAge > 0.0) {
+            openBranch(0, core.age[rootNode], originAge, density[rootNode]);
+            double[] top = readTop[0];
+            for (int i = 0; i < typeCount; i++) rootWeights[i] = rootPrior[i] * positive(top[i]);
+            int start = pick(rootWeights);
+            if (start < 0) throw new IllegalStateException("no type has positive weight at the root");
+            hasStem = true;
+            nodeType[rootNode] = sampleBranch(0, start, nodeCount);
+        } else {
+            for (int i = 0; i < typeCount; i++) rootWeights[i] = rootPrior[i] * positive(density[rootNode][i]);
+            int start = pick(rootWeights);
+            if (start < 0) throw new IllegalStateException("no type has positive weight at the root");
+            nodeType[rootNode] = start;
+        }
+
+        boolean cladogenetic = table.isCladogenetic();
+        for (int o = operationCount - 1; o >= 0; o--) {
+            int node = core.postorder[o];
+            int kind = core.kind[node];
+            int top = nodeType[node];
+            if (kind != MultiTypeBirthDeathLikelihood.BIRTH && !allows(core.type[node], top)) {
+                throw new IllegalStateException("mapped history contradicts the type of node " + node);
+            }
+            int children = core.childCount[node];
+            for (int c = 0; c < children; c++) {
+                int child = core.child[node][c];
+                openBranch(c, core.childAge[node][c], core.age[node], density[child]);
+            }
+
+            int[] start = new int[children];
+            Arrays.fill(start, top);
+            if (cladogenetic && kind == MultiTypeBirthDeathLikelihood.BIRTH && children == 2) {
+                double[] first = readTop[0], second = readTop[1];
+                for (int a = 0; a < typeCount; a++) {
+                    for (int b = 0; b < typeCount; b++) {
+                        pairWeights[a * typeCount + b] = table.birthPairRate(core.epoch[node], top, a, b)
+                                * positive(first[a]) * positive(second[b]);
+                    }
+                }
+                int pair = pick(pairWeights);
+                if (pair >= 0) {
+                    start[0] = pair / typeCount;
+                    start[1] = pair % typeCount;
+                }
+            }
+
+            for (int c = 0; c < children; c++) {
+                int child = core.child[node][c];
+                nodeType[child] = sampleBranch(c, start[c], child);
+            }
+        }
+    }
+
+    private static boolean allows(int code, int type) {
+        return code >= 0 ? type == code : (MultiTypeBirthDeathLikelihood.allowedTypes(code) >> type & 1) == 1;
+    }
+
+    private void openBranch(int slot, double lower, double upper, double[] bottom) {
+        readLower[slot] = lower;
+        readUpper[slot] = upper;
+        readBottom[slot] = bottom;
+        double[] top = readTop[slot];
+        if (!(upper > lower)) {
+            readFirstBlock[slot] = -1;
+            readPieces[slot] = 0;
+            System.arraycopy(bottom, 0, top, 0, typeCount);
+            return;
+        }
+        int firstBlock = table.blockForLower(lower);
+        int pieces = table.blockForUpper(upper) - firstBlock + 1;
+        readFirstBlock[slot] = firstBlock;
+        readPieces[slot] = pieces;
+        if (readKnot[slot] == null || readKnot[slot].length < pieces) {
+            readKnot[slot] = new double[pieces][typeCount];
+            readLogScale[slot] = new double[pieces];
+        }
+        double[][] knot = readKnot[slot];
+        double[] logScale = readLogScale[slot];
+        table.readInverse(firstBlock, lower, bottom, knot[0], readWeights);
+        logScale[0] = normalise(knot[0]);
+        for (int p = 1; p < pieces; p++) {
+            int block = firstBlock + p - 1;
+            table.readForward(block, table.blockEnd(block), knot[p - 1], knot[p], readWeights);
+            logScale[p] = logScale[p - 1] + normalise(knot[p]);
+        }
+        table.readForward(firstBlock + pieces - 1, upper, knot[pieces - 1], top, readWeights);
+    }
+
+    private double pieceLower(int slot, int p) {
+        return Math.max(readLower[slot], table.blockStart(readFirstBlock[slot] + p));
+    }
+
+    private double pieceUpper(int slot, int p) {
+        return Math.min(readUpper[slot], table.blockEnd(readFirstBlock[slot] + p));
+    }
+
+    private int pieceEpoch(int slot, int p) {
+        return table.blockEpoch(readFirstBlock[slot] + p);
+    }
+
+    private double readAt(int slot, int p, double age, double[] out) {
+        if (p == 0 && age == readLower[slot]) {
+            System.arraycopy(readBottom[slot], 0, out, 0, typeCount);
+            return 0.0;
+        }
+        table.readForward(readFirstBlock[slot] + p, age, readKnot[slot][p], out, readWeights);
+        return readLogScale[slot][p];
+    }
+
+    private int sampleBranch(int slot, int top, int branch) {
+        branchTop[branch] = top;
+        branchFirstJump[branch] = jumpCount;
+        branchJumps[branch] = 0;
+        int state = top;
+        double target = MathUtils.nextExponential(1.0);
+        if (readPieces[slot] == 0) return state;
+        int piece = readPieces[slot] - 1;
+        double age = readUpper[slot];
+        double logAtStart = logDensity(slot, piece, age, state);
+        while (true) {
+            boolean forced = logAtStart == Double.NEGATIVE_INFINITY;
+            int found = forced ? piece : -1;
+            double crossing = age;
+            if (!forced) {
+                double remaining = target;
+                for (int p = piece; p >= 0; p--) {
+                    int epoch = pieceEpoch(slot, p);
+                    if (noOutgoingRate(epoch, state)) continue;
+                    double pieceTop = p == piece ? age : pieceUpper(slot, p);
+                    double logTop = p == piece ? logAtStart : logDensity(slot, p, pieceTop, state);
+                    double lower = pieceLower(slot, p);
+                    double hazard = hazard(epoch, state, lower, pieceTop, logDensity(slot, p, lower, state), logTop);
+                    if (!(hazard < remaining)) {
+                        found = p;
+                        crossing = solve(slot, p, epoch, state, lower, pieceTop, logTop, remaining);
+                        break;
+                    }
+                    remaining -= hazard;
+                }
+                if (found < 0) return state;
+            }
+
+            int epoch = pieceEpoch(slot, found);
+            double logScale = readAt(slot, found, crossing, density);
+            table.getExtinctionHermite(crossing, extinction);
+            for (int j = 0; j < typeCount; j++) {
+                jumpRates[j] = j == state ? 0.0 : table.getMigrationRate(epoch, state, j)
+                        + table.getCrossBirthRate(epoch, state, j) * extinction[state];
+                jumpWeights[j] = jumpRates[j] * positive(density[j]);
+            }
+            int next = pick(jumpWeights);
+            double mechanism = MathUtils.nextDouble();
+            target = MathUtils.nextExponential(1.0);
+            if (next >= 0) {
+                byte how = mechanism * jumpRates[next] < table.getMigrationRate(epoch, state, next)
+                        ? MIGRATION : HIDDEN_BIRTH;
+                addJump(branch, crossing, state, how);
+                state = next;
+            } else if (forced) {
+                throw new IllegalStateException("no jump target for type " + state + " at age " + crossing);
+            }
+            piece = found;
+            age = crossing;
+            logAtStart = log(density[state]) + logScale;
+        }
+    }
+
+    private void addJump(int branch, double age, int above, byte how) {
+        if (jumpCount == jumpAge.length) {
+            jumpAge = Arrays.copyOf(jumpAge, 2 * jumpCount);
+            jumpAbove = Arrays.copyOf(jumpAbove, 2 * jumpCount);
+            jumpMechanism = Arrays.copyOf(jumpMechanism, 2 * jumpCount);
+        }
+        jumpAge[jumpCount] = age;
+        jumpAbove[jumpCount] = above;
+        jumpMechanism[jumpCount] = how;
+        jumpCount++;
+        branchJumps[branch]++;
+    }
+
+    private double solve(int slot, int p, int epoch, int i, double lower, double upper, double logUpper,
+                         double remaining) {
+        double lo = lower, hi = upper;
+        double t = 0.5 * (lo + hi);
+        for (int iteration = 0; iteration < 100 && hi - lo > 1e-13 * Math.max(1.0, hi); iteration++) {
+            double logAtT = logDensity(slot, p, t, i);
+            double excess = hazard(epoch, i, t, upper, logAtT, logUpper) - remaining;
+            if (!(excess < 0.0)) lo = t; else hi = t;
+            if (Math.abs(excess) < 1e-12) break;
+
+            table.getExtinctionHermite(t, extinction);
+            table.generatorShift(epoch, extinction, shift);
+            table.applyGenerator(epoch, extinction, shift, density, generated);
+            double slope = table.generatorDiagonal(epoch, extinction, i) - generated[i] / density[i];
+            double next = slope != 0.0 && !Double.isInfinite(logAtT) ? t - excess / slope : Double.NaN;
+            t = (next > lo && next < hi) ? next : 0.5 * (lo + hi);
+        }
+        return t;
+    }
+
+    private double hazard(int epoch, int i, double lower, double upper, double logLower, double logUpper) {
+        table.getExtinctionIntegral(lower, upper, integral);
+        double value = table.getTotalRate(epoch, i) * (upper - lower)
+                - 2.0 * table.getBirthRate(epoch, i) * integral[i];
+        if (table.isCladogenetic()) {
+            for (int k = 0; k < typeCount; k++) {
+                if (k != i) value -= table.getCrossBirthRate(epoch, i, k) * integral[k];
+            }
+        }
+        return value - logLower + logUpper;
+    }
+
+    private double logDensity(int slot, int p, double age, int i) {
+        double logScale = readAt(slot, p, age, density);
+        return log(density[i]) + logScale;
+    }
+
+    boolean noOutgoingRate(int epoch, int i) {
+        double out = 0.0;
+        for (int j = 0; j < typeCount; j++) {
+            if (j != i) {
+                out += table.getMigrationRate(epoch, i, j) + table.getCrossBirthRate(epoch, i, j);
+            }
+        }
+        return out == 0.0;
+    }
+
+    private double normalise(double[] x) {
+        double sum = 0.0;
+        for (int i = 0; i < typeCount; i++) sum += Math.abs(x[i]);
+        if (!(sum > 0.0) || Double.isInfinite(sum)) return Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < typeCount; i++) x[i] /= sum;
+        return Math.log(sum);
+    }
+
+    private static double positive(double x) {
+        return x > 0.0 ? x : 0.0;
+    }
+
+    private static double log(double x) {
+        return x > 0.0 ? Math.log(x) : Double.NEGATIVE_INFINITY;
+    }
+
+    static int pick(double[] weights) {
+        double total = 0.0;
+        for (double w : weights) total += w;
+        double u = MathUtils.nextDouble() * total;
+        for (int i = 0; i < weights.length; i++) {
+            u -= weights[i];
+            if (u <= 0.0 && weights[i] > 0.0) return i;
+        }
+        for (int i = weights.length - 1; i >= 0; i--) if (weights[i] > 0.0) return i;
+        return -1;
+    }
+
+    private void tally(MultiTypeBirthDeathLikelihood core, double originAge) {
+        Arrays.fill(migrationCounts, 0.0);
+        Arrays.fill(hiddenCrossBirths, 0.0);
+        Arrays.fill(cladogeneticBirths, 0.0);
+        Arrays.fill(timeInType, 0.0);
+        rootType = nodeType[rootNode];
+
+        int total = 0;
+        int operationCount = core.getOperationCount();
+        for (int o = 0; o < operationCount; o++) {
+            int node = core.postorder[o];
+            int parent = nodeType[node];
+            for (int c = 0; c < core.childCount[node]; c++) {
+                int branch = core.child[node][c];
+                if (branchTop[branch] != parent) cladogeneticBirths[route(parent, branchTop[branch], typeCount)] += 1;
+                total += tallyBranch(branch, core.age[node], core.childAge[node][c]);
+            }
+        }
+        if (hasStem) total += tallyBranch(nodeType.length, originAge, core.age[rootNode]);
+        totalMigrations = total;
+    }
+
+    private int tallyBranch(int branch, double upper, double lower) {
+        int migrationCount = 0;
+        double age = upper;
+        int first = branchFirstJump[branch];
+        for (int k = 0; k < branchJumps[branch]; k++) {
+            int above = jumpAbove[first + k];
+            int route = route(above, typeBelow(branch, k), typeCount);
+            timeInType[above] += age - jumpAge[first + k];
+            if (jumpMechanism[first + k] == MIGRATION) {
+                migrationCounts[route] += 1;
+                migrationCount++;
+            } else {
+                hiddenCrossBirths[route] += 1;
+            }
+            age = jumpAge[first + k];
+        }
+        timeInType[bottomType(branch)] += age - lower;
+        return migrationCount;
+    }
+
+    private int typeBelow(int branch, int k) {
+        return k + 1 < branchJumps[branch] ? jumpAbove[branchFirstJump[branch] + k + 1] : bottomType(branch);
+    }
+
+    private int bottomType(int branch) {
+        return branch == nodeType.length ? nodeType[rootNode] : nodeType[branch];
+    }
+
+    private static int route(int from, int to, int typeCount) {
+        return from * (typeCount - 1) + (to > from ? to - 1 : to);
+    }
+
+    private void foldSampledAncestorTips(Tree tree, MultiTypeBirthDeathLikelihood core) {
+        int operationCount = core.getOperationCount();
+        for (int o = 0; o < operationCount; o++) {
+            int number = core.postorder[o];
+            if (core.kind[number] != MultiTypeBirthDeathLikelihood.SAMPLED_ANCESTOR) continue;
+            NodeRef node = tree.getNode(number);
+            for (int k = 0; k < tree.getChildCount(node); k++) {
+                int child = tree.getChild(node, k).getNumber();
+                if (child != core.child[number][0]) nodeType[child] = nodeType[number];
+            }
+        }
+    }
+}

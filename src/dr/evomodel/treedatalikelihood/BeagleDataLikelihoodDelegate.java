@@ -1309,7 +1309,9 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
 
             logL = Double.NEGATIVE_INFINITY;
 
-            if (firstRescaleAttempt && (delayRescalingUntilUnderflow || rescalingScheme == PartialsRescalingScheme.DELAYED)) {
+            // the dynamic scheme, delayed or not, may have used the factors of an earlier evaluation
+            if (firstRescaleAttempt && (delayRescalingUntilUnderflow || rescalingScheme == PartialsRescalingScheme.DYNAMIC ||
+                    rescalingScheme == PartialsRescalingScheme.DELAYED)) {
 
                 if (rescalingScheme == PartialsRescalingScheme.DYNAMIC || (rescalingCount == 0)) {
                     // show a message but only every 1000 rescales

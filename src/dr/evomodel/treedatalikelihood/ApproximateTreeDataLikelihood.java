@@ -37,7 +37,8 @@ import dr.xml.*;
  * The Laplace approximation of the log evidence of the maximizer's objective, re-maximized whenever the model
  * changes. The approximation is LaplaceEvidence's (plan 8 X3): at the mode of the transformed density, with the
  * Cholesky log determinant of its negative Hessian in the transformed coordinates; it replaces the earlier diagonal
- * determinant, whose sign, like that of the log-Jacobian, was wrong.
+ * determinant, whose sign, like that of the log-Jacobian, was wrong. The Hessian is analytic when the gradient
+ * provides a full one (hessian="auto", the default), else from central differences of the gradient.
  *
  * @author Alexander Fisher
  */
@@ -47,14 +48,28 @@ public class ApproximateTreeDataLikelihood extends AbstractModelLikelihood {
     private MaximizerWrtParameter maximizer;
     private Parameter parameter;
     private boolean likelihoodKnown = false;
+    // where the Hessian comes from; AUTO becomes what the first evaluation used, so that a model without an analytic
+    // Hessian falls back (and logs it) once, not at every evaluation
+    private LaplaceEvidence.HessianSource hessianSource;
 
 
     // begin parser stuff
     public static final String APPROXIMATE_LIKELIHOOD = "approximateTreeDataLikelihood";
 
+    private static final String HESSIAN = "hessian";
+
     // end parser stuff
     public ApproximateTreeDataLikelihood(MaximizerWrtParameter maximizer) {
+        this(maximizer, LaplaceEvidence.HessianSource.AUTO);
+    }
+
+    /**
+     * @param source where the Hessian comes from (LaplaceEvidence.HessianSource): AUTO, the default, uses the
+     *               gradient's full Hessian when it has one, else central differences of the gradient
+     */
+    public ApproximateTreeDataLikelihood(MaximizerWrtParameter maximizer, LaplaceEvidence.HessianSource source) {
         super(APPROXIMATE_LIKELIHOOD);
+        this.hessianSource = source;
 
         if (maximizer.getTransform() != null && !maximizer.includesJacobian()) {
             throw new IllegalArgumentException("The Laplace approximation needs the mode of the transformed density: " +
@@ -85,8 +100,17 @@ public class ApproximateTreeDataLikelihood extends AbstractModelLikelihood {
     }
 
     private void updateMarginalLikelihood() {
-        this.marginalLikelihood = new LaplaceEvidence(maximizer).getLogEvidence();
+        LaplaceEvidence evidence = new LaplaceEvidence(maximizer, hessianSource);
+        hessianSource = evidence.getHessianSource();
+        this.marginalLikelihood = evidence.getLogEvidence();
         likelihoodKnown = true;
+    }
+
+    /**
+     * @return where the Hessian came from: ANALYTIC or NUMERIC after the first evaluation
+     */
+    public LaplaceEvidence.HessianSource getHessianSource() {
+        return hessianSource;
     }
 
     private void updateParameterMAP() {
@@ -110,7 +134,9 @@ public class ApproximateTreeDataLikelihood extends AbstractModelLikelihood {
                     (MaximizerWrtParameter) xo.getChild(MaximizerWrtParameter.class);
 
             try {
-                return new ApproximateTreeDataLikelihood(maximizer);
+                LaplaceEvidence.HessianSource source =
+                        LaplaceEvidence.HessianSource.parse(xo.getAttribute(HESSIAN, "auto"));
+                return new ApproximateTreeDataLikelihood(maximizer, source);
             } catch (IllegalArgumentException | IllegalStateException e) {
                 throw new XMLParseException(e.getMessage());
             }
@@ -136,7 +162,10 @@ public class ApproximateTreeDataLikelihood extends AbstractModelLikelihood {
         }
 
         private final XMLSyntaxRule[] rules = new XMLSyntaxRule[]{
-                new ElementRule(MaximizerWrtParameter.class)
+                new ElementRule(MaximizerWrtParameter.class),
+                AttributeRule.newStringRule(HESSIAN, true, "Where the Hessian comes from: auto (the default: the " +
+                        "gradient's full Hessian when it has one, else numeric), analytic, or numeric (central " +
+                        "differences of the gradient)")
         };
     };
 

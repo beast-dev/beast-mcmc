@@ -170,6 +170,26 @@ public class LaplaceEvidenceTest extends TestCase {
             fail("no analytic Hessian");
         } catch (IllegalStateException expected) {
         }
+
+        // ApproximateTreeDataLikelihood: analytic by default when the gradient has a Hessian (log Z = 0 here, as the
+        // density is Gaussian in log coordinates), and otherwise central differences from its first evaluation on
+        ApproximateTreeDataLikelihood approximate = new ApproximateTreeDataLikelihood(hessianMaximizer(
+                new CorrelatedLogNormal(mean, precision), new double[]{1.5, 0.7},
+                new Transform.Array(Transform.LOG, 2, null), true));
+        assertEquals(LaplaceEvidence.HessianSource.ANALYTIC, approximate.getHessianSource());
+        assertEquals(0.0, approximate.getLogLikelihood(), 1E-7);
+        approximate.makeDirty();
+        assertEquals(0.0, approximate.getLogLikelihood(), 1E-7);
+        assertEquals(LaplaceEvidence.HessianSource.ANALYTIC, approximate.getHessianSource());
+        ApproximateTreeDataLikelihood fallback = new ApproximateTreeDataLikelihood(
+                maximizer(new NormalDistribution(3.0, 2.0), new double[]{0.5}, null, false));
+        assertEquals(LaplaceEvidence.HessianSource.NUMERIC, fallback.getHessianSource());
+        try {
+            new ApproximateTreeDataLikelihood(maximizer(new NormalDistribution(3.0, 2.0), new double[]{0.5}, null,
+                    false), LaplaceEvidence.HessianSource.ANALYTIC);
+            fail("no analytic Hessian");
+        } catch (IllegalStateException expected) {
+        }
     }
 
     // a negative Hessian that is not positive definite (not a maximum, or flat) has no log determinant

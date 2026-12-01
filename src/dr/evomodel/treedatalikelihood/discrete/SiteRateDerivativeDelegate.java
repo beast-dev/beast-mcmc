@@ -51,6 +51,12 @@ final class SiteRateDerivativeDelegate extends DiscreteTraitBranchRateDelegate {
     private static final String GRADIENT_TRAIT_NAME = "SiteRateGradient";
     private static final String HESSIAN_TRAIT_NAME = "SiteRateHessian";
 
+    // its derivative matrices are those of the site rates, not the branch lengths
+    @Override
+    protected boolean providesFullBranchHessian() {
+        return false;
+    }
+
     private final String traitName;
     private final DifferentiableSiteRateModel differentiableSiteRateModel;
     private final Parameter parameter;

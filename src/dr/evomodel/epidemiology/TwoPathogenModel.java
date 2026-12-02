@@ -13,11 +13,15 @@ public class TwoPathogenModel extends CompartmentalModel {
     protected double totalPopSize;
     protected boolean seasonalModel;
     protected double seasonalPeriod;
-    protected double seasonalAmpOne;
+    //protected double seasonalAmpOne;
     protected double mostRecentSamplingDateOne;
-    protected double seasonalAmpTwo;
-    protected double seasonalPeakDayOne;
-    protected double seasonalPeakDayTwo;
+    //protected double seasonalAmpTwo;
+    //protected double seasonalPeakDayOne;
+    //protected double seasonalPeakDayTwo;
+    protected Parameter seasonalCosOne;
+    protected Parameter seasonalSinOne;
+    protected Parameter seasonalCosTwo;
+    protected Parameter seasonalSinTwo;
     protected double mostRecentSamplingDateTwo;
     protected double seasonalOffset;
     // keep track of introduction of "younger" pathogen
@@ -36,11 +40,15 @@ public class TwoPathogenModel extends CompartmentalModel {
             double cutOff,
             boolean seasonalModel,
             Parameter seasonalPeriod,
-            Parameter seasonalAmpOne,
-            Parameter seasonalPeakDayOne,
+            //Parameter seasonalAmpOne,
+            //Parameter seasonalPeakDayOne,
+            Parameter seasonalCosOne,
+            Parameter seasonalSinOne,
             Parameter mostRecentSamplingDateOne,
-            Parameter seasonalAmpTwo,
-            Parameter seasonalPeakDayTwo,
+            //Parameter seasonalAmpTwo,
+            //Parameter seasonalPeakDayTwo,
+            Parameter seasonalCosTwo,
+            Parameter seasonalSinTwo,
             Parameter mostRecentSamplingDateTwo) {
         super("Two-Pathogen CompartmentalModel");
 
@@ -75,10 +83,18 @@ public class TwoPathogenModel extends CompartmentalModel {
         this.seasonalModel = seasonalModel;
         if(seasonalModel) {
             this.seasonalPeriod = seasonalPeriod.getParameterValue(0);
-            this.seasonalAmpOne = seasonalAmpOne.getParameterValue(0);
-            this.seasonalAmpTwo = seasonalAmpTwo.getParameterValue(0);
-            this.seasonalPeakDayOne = seasonalPeakDayOne.getParameterValue(0);
-            this.seasonalPeakDayTwo = seasonalPeakDayTwo.getParameterValue(0);
+            //this.seasonalAmpOne = seasonalAmpOne.getParameterValue(0);
+            //this.seasonalAmpTwo = seasonalAmpTwo.getParameterValue(0);
+            //this.seasonalPeakDayOne = seasonalPeakDayOne.getParameterValue(0);
+            //this.seasonalPeakDayTwo = seasonalPeakDayTwo.getParameterValue(0);
+            this.seasonalCosOne = seasonalCosOne;
+            addVariable(seasonalCosOne);
+            this.seasonalSinOne = seasonalSinOne;
+            addVariable(seasonalSinOne);
+            this.seasonalCosTwo = seasonalCosTwo;
+            addVariable(seasonalCosTwo);
+            this.seasonalSinTwo = seasonalSinTwo;
+            addVariable(seasonalSinTwo);
             setSeasonalOffset();
         }
     }
@@ -1153,8 +1169,8 @@ public class TwoPathogenModel extends CompartmentalModel {
     @Override
     public double[] introduceSecondPathogen(double simulationTime, double[] currentCounts) {
 
-        System.err.println("introduceSecondPathogen: t=" + simulationTime
-                + ", flag=" + secondPathogenIntroduced);
+        //System.err.println("introduceSecondPathogen: t=" + simulationTime
+        //        + ", flag=" + secondPathogenIntroduced);
         //System.out.println("in introduceSecondPathogen");
 
         // check if second pathogen has not yet been introduced
@@ -1218,8 +1234,9 @@ public class TwoPathogenModel extends CompartmentalModel {
     protected double getTransmissionRateOne(double simTime) {
         double tRateOne = rateParameters.get(0).getParameterValue(0);
         if(seasonalModel){
-            tRateOne = tRateOne*(1.0 + seasonalAmpOne*Math.cos(2.0*Math.PI*(simTime + seasonalOffset
-                    - seasonalPeakDayOne)/seasonalPeriod));
+            //tRateOne = tRateOne*(1.0 + seasonalAmpOne*Math.cos(2.0*Math.PI*(simTime + seasonalOffset
+            //        - seasonalPeakDayOne)/seasonalPeriod));
+            tRateOne = tRateOne*seasonalFactor(seasonalCosOne, seasonalSinOne, simTime);
         }
         return tRateOne;
     }
@@ -1227,8 +1244,9 @@ public class TwoPathogenModel extends CompartmentalModel {
     protected double getTransmissionRateTwo(double simTime) {
         double tRateTwo = rateParameters.get(5).getParameterValue(0);
         if(seasonalModel){
-            tRateTwo = tRateTwo*(1.0 + seasonalAmpTwo*Math.cos(2.0*Math.PI*(simTime + seasonalOffset
-                    -seasonalPeakDayTwo)/seasonalPeriod));
+            //tRateTwo = tRateTwo*(1.0 + seasonalAmpTwo*Math.cos(2.0*Math.PI*(simTime + seasonalOffset
+            //        -seasonalPeakDayTwo)/seasonalPeriod));
+            tRateTwo = tRateTwo*seasonalFactor(seasonalCosTwo, seasonalSinTwo, simTime);
         }
         return tRateTwo;
     }
@@ -1237,8 +1255,9 @@ public class TwoPathogenModel extends CompartmentalModel {
         double returnVal = 0.0;
         double tRateOne = rateParameters.get(0).getParameterValue(0);
         if(seasonalModel){
-            returnVal = -tRateOne*seasonalAmpOne*(2.0*Math.PI/seasonalPeriod)
-                    *Math.sin(2.0*Math.PI*(simTime + seasonalOffset -seasonalPeakDayOne)/seasonalPeriod);
+            //returnVal = -tRateOne*seasonalAmpOne*(2.0*Math.PI/seasonalPeriod)
+            //        *Math.sin(2.0*Math.PI*(simTime + seasonalOffset -seasonalPeakDayOne)/seasonalPeriod);
+            returnVal = tRateOne*seasonalFactorDerivative(seasonalCosOne, seasonalSinOne, simTime);
         }
         return returnVal;
     }
@@ -1247,10 +1266,31 @@ public class TwoPathogenModel extends CompartmentalModel {
         double returnVal = 0.0;
         double tRateTwo = rateParameters.get(5).getParameterValue(0);
         if(seasonalModel){
-            returnVal = -tRateTwo*seasonalAmpTwo*(2.0*Math.PI/seasonalPeriod)
-                    *Math.sin(2.0*Math.PI*(simTime + seasonalOffset -seasonalPeakDayTwo)/seasonalPeriod);
+            //returnVal = -tRateTwo*seasonalAmpTwo*(2.0*Math.PI/seasonalPeriod)
+            //        *Math.sin(2.0*Math.PI*(simTime + seasonalOffset -seasonalPeakDayTwo)/seasonalPeriod);
+            returnVal = tRateTwo*seasonalFactorDerivative(seasonalCosTwo, seasonalSinTwo, simTime);
         }
         return returnVal;
+    }
+
+    private double seasonalFactor(Parameter cos, Parameter sin, double simTime) {
+        double x = 2.0*Math.PI*(simTime + seasonalOffset)/seasonalPeriod;
+        return 1.0 + cos.getParameterValue(0)*Math.cos(x) + sin.getParameterValue(0)*Math.sin(x);
+    }
+
+    private double seasonalFactorDerivative(Parameter cos, Parameter sin, double simTime) {
+        double w = 2.0*Math.PI/seasonalPeriod;
+        double x = w*(simTime + seasonalOffset);
+        return w*(-cos.getParameterValue(0)*Math.sin(x) + sin.getParameterValue(0)*Math.cos(x));
+    }
+
+    public boolean isForcingValid() {
+        if (!seasonalModel) return true;
+        double a1 = seasonalCosOne.getParameterValue(0);
+        double c1 = seasonalSinOne.getParameterValue(0);
+        double a2 = seasonalCosTwo.getParameterValue(0);
+        double c2 = seasonalSinTwo.getParameterValue(0);
+        return a1*a1 + c1*c1 < 1.0 && a2*a2 + c2*c2 < 1.0;
     }
 
     public int[] getLineageCountConstraintCounts(double[] currentCounts){

@@ -22,7 +22,12 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
     private final Parameter infectionRateModulationI;
     private final Parameter infectionRateModulationC;
     private final Parameter infectionRateModulationR;
-    private final double[] seasonalMultipliers;
+    //private final double[] seasonalMultipliers;
+    private final Parameter seasonalCos;
+    private final Parameter seasonalSin;
+    private final double seasonalPeriodVal;
+    private final double moreRecentDate;
+
     private Bounds bounds = null;
 
     public TwoPathogenModelBirthRates(int pathogenNumber,
@@ -39,8 +44,10 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
                                       Parameter infecRateModC,
                                       Parameter infecRateModR,
                                       Parameter originTimeNumSS,
-                                      Parameter seasonalAmplitude,
-                                      Parameter seasonalPeakDay,
+                                      //Parameter seasonalAmplitude,
+                                      //Parameter seasonalPeakDay,
+                                      Parameter seasonalCos,
+                                      Parameter seasonalSin,
                                       Parameter seasonalPeriod,
                                       Parameter cutOff,
                                       Parameter numGridPoints,
@@ -65,8 +72,14 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         double moreRecentDate = Math.max(mostRecentSamplingDateOne.getParameterValue(0),
                 mostRecentSamplingDateTwo.getParameterValue(0));
 
-        this.seasonalMultipliers = getSeasonalMultipliers(moreRecentDate, seasonalAmplitude,
-                seasonalPeakDay, seasonalPeriod);
+        //this.seasonalMultipliers = getSeasonalMultipliers(moreRecentDate, seasonalAmplitude,
+        //        seasonalPeakDay, seasonalPeriod);
+
+        this.moreRecentDate = Math.max(mostRecentSamplingDateOne.getParameterValue(0),
+                mostRecentSamplingDateTwo.getParameterValue(0));
+        this.seasonalCos = seasonalCos;
+        this.seasonalSin = seasonalSin;
+        this.seasonalPeriodVal = seasonalModel ? seasonalPeriod.getParameterValue(0) : 1.0;
 
         this.susCompartmentCounts = getSusCompartmentCounts(numSS, numSI, numSC, numSR, numIS, numCS, numRS);
 
@@ -77,11 +90,16 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         infectionRateModulationI.addVariableListener(this);
         infectionRateModulationC.addVariableListener(this);
         infectionRateModulationR.addVariableListener(this);
+        if (seasonalModel) {
+            seasonalCos.addVariableListener(this);
+            seasonalSin.addVariableListener(this);
+        }
     }
 
     private double getTransmissionRate(int dim){
         if(seasonalModel){
-            return transmissionRate.getParameterValue(0)*seasonalMultipliers[dim];
+            //return transmissionRate.getParameterValue(0)*seasonalMultipliers[dim];
+            return transmissionRate.getParameterValue(0)*seasonalMultiplier(dim);
         }else{
             return transmissionRate.getParameterValue(0);
         }
@@ -104,6 +122,7 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         }
     }
 
+    /*
     private double[] getSeasonalMultipliers(double moreRecentDate, Parameter seasonalAmplitude,
                                           Parameter seasonalPeakDay, Parameter seasonalPeriod) {
         if(seasonalModel){
@@ -120,6 +139,15 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         }else{
             return null;
         }
+    }
+    */
+
+    private double seasonalMultiplier(int dim) {
+        double calendarTime = moreRecentDate - (dim+1+numSkippedIntervals)*generalIntervalWidth;
+        double x = 2.0*Math.PI*calendarTime/seasonalPeriodVal;
+        double m = 1.0 + seasonalCos.getParameterValue(0)*Math.cos(x)
+                + seasonalSin.getParameterValue(0)*Math.sin(x);
+        return m > 0.0 ? m : Double.MIN_NORMAL;
     }
 
     private List<Parameter> getSusCompartmentCounts(Parameter numSS, Parameter numSI, Parameter numSC, Parameter numSR,
@@ -150,6 +178,10 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         infectionRateModulationI.storeParameterValues();
         infectionRateModulationC.storeParameterValues();
         infectionRateModulationR.storeParameterValues();
+        if (seasonalModel) {
+            seasonalCos.storeParameterValues();
+            seasonalSin.storeParameterValues();
+        }
     }
 
     protected void restoreValues() {
@@ -160,6 +192,10 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         infectionRateModulationI.restoreParameterValues();
         infectionRateModulationC.restoreParameterValues();
         infectionRateModulationR.restoreParameterValues();
+        if (seasonalModel) {
+            seasonalCos.restoreParameterValues();
+            seasonalSin.restoreParameterValues();
+        }
     }
 
     protected void acceptValues() {
@@ -170,6 +206,10 @@ public class TwoPathogenModelBirthRates extends Parameter.Abstract implements Va
         infectionRateModulationI.acceptParameterValues();
         infectionRateModulationC.acceptParameterValues();
         infectionRateModulationR.acceptParameterValues();
+        if (seasonalModel) {
+            seasonalCos.acceptParameterValues();
+            seasonalSin.acceptParameterValues();
+        }
     }
 
     protected void adoptValues(Parameter source) {

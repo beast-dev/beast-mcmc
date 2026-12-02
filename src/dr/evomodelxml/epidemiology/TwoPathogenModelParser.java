@@ -61,7 +61,10 @@ public class TwoPathogenModelParser extends AbstractXMLObjectParser {
     public static final String SEASONAL_PEAK_ONE = "seasonalPeakDayOne";
     public static final String SEASONAL_PEAK_TWO = "seasonalPeakDayTwo";
     public static final String MOST_RECENT_SAMPLING_DATE_TWO = "mostRecentSamplingDateTwo";
-
+    public static final String SEASONAL_COS_ONE = "seasonalCosOne";
+    public static final String SEASONAL_SIN_ONE = "seasonalSinOne";
+    public static final String SEASONAL_COS_TWO = "seasonalCosTwo";
+    public static final String SEASONAL_SIN_TWO = "seasonalSinTwo";
 
     public String getParserName() {
         return TWO_PATHOGEN_MODEL;
@@ -79,6 +82,7 @@ public class TwoPathogenModelParser extends AbstractXMLObjectParser {
             throw new RuntimeException("seasonal model requires seasonalPeriod");
         }
 
+        /*
         Parameter seasonalAmplitudeOne = null;
         if(xo.getChild(SEASONAL_AMP_ONE) != null) {
             seasonalAmplitudeOne = (Parameter) xo.getChild(SEASONAL_AMP_ONE).getChild(Parameter.class);
@@ -109,6 +113,20 @@ public class TwoPathogenModelParser extends AbstractXMLObjectParser {
         }
         if (seasonal && seasonalPeakDayTwo == null) {
             throw new RuntimeException("seasonal model requires seasonalPeakDayTwo");
+        }
+        */
+
+        Parameter seasonalCosOne = null;
+        Parameter seasonalSinOne = null;
+        Parameter seasonalCosTwo = null;
+        Parameter seasonalSinTwo = null;
+        if (seasonal) {
+            Parameter[] one = getForcingCoefficients(xo, SEASONAL_COS_ONE, SEASONAL_SIN_ONE,
+                    SEASONAL_AMP_ONE, SEASONAL_PEAK_ONE, seasonalPeriod);
+            Parameter[] two = getForcingCoefficients(xo, SEASONAL_COS_TWO, SEASONAL_SIN_TWO,
+                    SEASONAL_AMP_TWO, SEASONAL_PEAK_TWO, seasonalPeriod);
+            seasonalCosOne = one[0]; seasonalSinOne = one[1];
+            seasonalCosTwo = two[0]; seasonalSinTwo = two[1];
         }
 
         Parameter mostRecentSamplingDateOne = null;
@@ -276,10 +294,35 @@ public class TwoPathogenModelParser extends AbstractXMLObjectParser {
 
         TwoPathogenModel twoPathogenModel = new TwoPathogenModel(rateParams, compartmentCounts,
                 originOne, originTwo, originTimeNumSS, originTimeNumSI,originTimeNumIS, 79, (int)(numGridPoints.getParameterValue(0)),
-                cutOff.getParameterValue(0),seasonal, seasonalPeriod, seasonalAmplitudeOne, seasonalPeakDayOne,
-                mostRecentSamplingDateOne, seasonalAmplitudeTwo, seasonalPeakDayTwo, mostRecentSamplingDateTwo);
+                cutOff.getParameterValue(0),seasonal, seasonalPeriod,
+                //seasonalAmplitudeOne, seasonalPeakDayOne,
+                seasonalCosOne, seasonalSinOne,
+                mostRecentSamplingDateOne,
+                //seasonalAmplitudeTwo, seasonalPeakDayTwo,
+                seasonalCosTwo, seasonalSinTwo,
+                mostRecentSamplingDateTwo);
 
         return twoPathogenModel;
+    }
+
+    static Parameter[] getForcingCoefficients(XMLObject xo, String cosName, String sinName,
+                                              String ampName, String peakName, Parameter period) throws XMLParseException {
+        if (xo.getChild(cosName) != null || xo.getChild(sinName) != null) {
+            if (xo.getChild(cosName) == null || xo.getChild(sinName) == null) {
+                throw new XMLParseException("seasonal model needs both " + cosName + " and " + sinName);
+            }
+            return new Parameter[]{(Parameter) xo.getChild(cosName).getChild(Parameter.class),
+                    (Parameter) xo.getChild(sinName).getChild(Parameter.class)};
+        }
+        if (xo.getChild(ampName) == null || xo.getChild(peakName) == null) {
+            throw new XMLParseException("seasonal model requires " + cosName + "/" + sinName
+                    + " or " + ampName + "/" + peakName);
+        }
+        double amp = ((Parameter) xo.getChild(ampName).getChild(Parameter.class)).getParameterValue(0);
+        double peak = ((Parameter) xo.getChild(peakName).getChild(Parameter.class)).getParameterValue(0);
+        double phase = 2.0*Math.PI*peak/period.getParameterValue(0);
+        return new Parameter[]{new Parameter.Default(amp*Math.cos(phase)),
+                new Parameter.Default(amp*Math.sin(phase))};
     }
 
     //************************************************************************
@@ -321,6 +364,22 @@ public class TwoPathogenModelParser extends AbstractXMLObjectParser {
                             new ElementRule(Parameter.class),
                     }, true),
             new ElementRule(SEASONAL_PEAK_TWO,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_COS_ONE,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_SIN_ONE,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_COS_TWO,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_SIN_TWO,
                     new XMLSyntaxRule[]{
                             new ElementRule(Parameter.class),
                     }, true),

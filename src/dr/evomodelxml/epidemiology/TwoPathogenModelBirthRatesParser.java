@@ -26,6 +26,8 @@ public class TwoPathogenModelBirthRatesParser extends AbstractXMLObjectParser {
     public static final String SEASONAL_PERIOD = "seasonalPeriod";
     public static final String SEASONAL_AMP = "seasonalAmplitude";
     public static final String SEASONAL_PEAK = "seasonalPeakDay";
+    public static final String SEASONAL_COS = "seasonalCos";
+    public static final String SEASONAL_SIN = "seasonalSin";
     public static final String MOST_RECENT_SAMPLING_DATE_ONE = "mostRecentSamplingDateOne";
     public static final String MOST_RECENT_SAMPLING_DATE_TWO = "mostRecentSamplingDateTwo";
 
@@ -49,6 +51,7 @@ public class TwoPathogenModelBirthRatesParser extends AbstractXMLObjectParser {
             throw new RuntimeException("seasonal model requires seasonalPeriod");
         }
 
+        /*
         Parameter seasonalAmplitude = null;
         if(xo.getChild(SEASONAL_AMP) != null) {
             seasonalAmplitude = (Parameter) xo.getChild(SEASONAL_AMP).getChild(Parameter.class);
@@ -63,6 +66,15 @@ public class TwoPathogenModelBirthRatesParser extends AbstractXMLObjectParser {
         }
         if (seasonal && seasonalPeakDay == null) {
             throw new RuntimeException("seasonal model requires seasonalPeakDay");
+        }
+        */
+        Parameter seasonalCos = null;
+        Parameter seasonalSin = null;
+        if (seasonal) {
+            Parameter[] cs = TwoPathogenModelParser.getForcingCoefficients(xo, SEASONAL_COS, SEASONAL_SIN,
+                    SEASONAL_AMP, SEASONAL_PEAK, seasonalPeriod);
+            seasonalCos = cs[0];
+            seasonalSin = cs[1];
         }
 
         Parameter mostRecentSamplingDateOne = (Parameter) xo.getChild(MOST_RECENT_SAMPLING_DATE_ONE).getChild(Parameter.class);
@@ -157,7 +169,10 @@ public class TwoPathogenModelBirthRatesParser extends AbstractXMLObjectParser {
 
         return new TwoPathogenModelBirthRates(pathNumInt, seasonal, tRate, numSSParam,
                 numSIParam, numSCParam, numSRParam, numISParam, numCSParam, numRSParam, iRateModI, iRateModC,
-                iRateModR, originTimeNumSS, seasonalAmplitude, seasonalPeakDay, seasonalPeriod, cutOff,
+                iRateModR, originTimeNumSS,
+                //seasonalAmplitude, seasonalPeakDay,
+                seasonalCos, seasonalSin,
+                seasonalPeriod, cutOff,
                 numGridPoints, mostRecentSamplingDateOne, mostRecentSamplingDateTwo);
     }
 
@@ -188,6 +203,14 @@ public class TwoPathogenModelBirthRatesParser extends AbstractXMLObjectParser {
                             new ElementRule(Parameter.class),
                     }, true),
             new ElementRule(SEASONAL_PEAK,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_COS,
+                    new XMLSyntaxRule[]{
+                            new ElementRule(Parameter.class),
+                    }, true),
+            new ElementRule(SEASONAL_SIN,
                     new XMLSyntaxRule[]{
                             new ElementRule(Parameter.class),
                     }, true),

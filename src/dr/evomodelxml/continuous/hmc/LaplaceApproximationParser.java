@@ -28,6 +28,7 @@
 package dr.evomodelxml.continuous.hmc;
 
 import dr.evomodel.treedatalikelihood.discrete.LaplaceApproximation;
+import dr.evomodel.treedatalikelihood.discrete.LaplaceEvidence;
 import dr.evomodel.treedatalikelihood.discrete.MaximizerWrtParameter;
 import dr.inference.hmc.GradientWrtParameterProvider;
 import dr.inference.model.Likelihood;
@@ -45,6 +46,7 @@ public class LaplaceApproximationParser extends AbstractXMLObjectParser {
     private static final String DIAGONAL = "reportDiagonal";
     private static final String ML = "reportMarginalLikelihood";
     private static final String KL = "estimateKL";
+    private static final String HESSIAN = "hessian";
 
     @Override
     public Object parseXMLObject(XMLObject xo) throws XMLParseException {
@@ -59,7 +61,14 @@ public class LaplaceApproximationParser extends AbstractXMLObjectParser {
                     "includeJacobian=\"true\"");
         }
 
-        LaplaceApproximation laplace = new LaplaceApproximation(maximizer, diagonal, kl, ml);
+        LaplaceEvidence.HessianSource source;
+        try {
+            source = LaplaceEvidence.HessianSource.parse(xo.getAttribute(HESSIAN, "auto"));
+        } catch (IllegalArgumentException e) {
+            throw new XMLParseException(NAME + ": " + e.getMessage());
+        }
+
+        LaplaceApproximation laplace = new LaplaceApproximation(maximizer, diagonal, kl, ml, source);
 
         try {
             laplace.approximate();
@@ -94,6 +103,9 @@ public class LaplaceApproximationParser extends AbstractXMLObjectParser {
             new ElementRule(MaximizerWrtParameter.class, false),
             AttributeRule.newBooleanRule(DIAGONAL, true, "Should we report only the diagonal of the covariance matrix?"),
             AttributeRule.newBooleanRule(KL, true, "Should the (variational-inference-style wrong-way) KL(aproximation||posterior) be estimated? Requires sampling from approximation."),
-            AttributeRule.newBooleanRule(ML, true, "Should the (log) Marginal Likelihood (using the Laplace approximation) be reported? Needs a maximizer with includeJacobian=\"true\".")
+            AttributeRule.newBooleanRule(ML, true, "Should the (log) Marginal Likelihood (using the Laplace approximation) be reported? Needs a maximizer with includeJacobian=\"true\"."),
+            AttributeRule.newStringRule(HESSIAN, true, "Where the Hessian comes from: auto (the default: the " +
+                    "gradient's full Hessian when it has one, else numeric), analytic, or numeric (central differences " +
+                    "of the gradient)")
     };
 }

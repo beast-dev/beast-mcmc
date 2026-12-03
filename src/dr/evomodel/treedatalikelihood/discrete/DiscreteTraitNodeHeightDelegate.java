@@ -45,6 +45,7 @@ public class DiscreteTraitNodeHeightDelegate extends DiscreteTraitBranchRateDele
     static final String GRADIENT_TRAIT_NAME = "NodeHeightGradient";
 
     static final String HESSIAN_TRAIT_NAME = "NodeHeightHessian";
+    static final String FULL_HESSIAN_TRAIT_NAME = HESSIAN_TRAIT_NAME + FULL_HESSIAN_SUFFIX;
 
     private final BranchRates branchRates;
 

@@ -34,6 +34,8 @@ import dr.evolution.tree.Tree;
 import dr.evolution.tree.TreeTrait;
 import dr.evomodel.treedatalikelihood.AugmentedNodeRegistry;
 import dr.evomodel.treedatalikelihood.BeagleDataLikelihoodDelegate;
+import dr.evomodel.treedatalikelihood.RewardAwareSubstitutionModelDelegate;
+import dr.evomodel.treedatalikelihood.SubstitutionModelDelegate;
 
 import java.util.Arrays;
 
@@ -273,6 +275,92 @@ public abstract class AbstractBeagleBranchGradientDelegate extends AbstractBeagl
         }
     }
 
+    /**
+     * The full Hessian of the log likelihood with respect to every branch length (rate times time), count x count
+     * row-major in the gradient's order (node number with the root skipped), from BEAGLE's calculateEdgeHessian in
+     * one extra traversal. Needs the BOTTOM pre-order partials of the last simulation and a native BEAGLE with this
+     * call (dense CPU implementations; otherwise BeagleException with NO_IMPLEMENTATION_ERROR). Every branch's
+     * transition matrix must be P_b = exp(t_b Q_b), with Q_b the matrix in its first-derivative buffer: so not for
+     * epoch models (augmented, or convolved on a branch), branch models that supply the matrices themselves
+     * (RewardAwareSubstitutionModelDelegate) or the hierarchical representation, and only for delegates whose
+     * derivative matrices are those of the branch lengths (providesFullBranchHessian). Those throw
+     * UnsupportedOperationException.
+     */
+    protected double[] getFullHessian(Tree tree, NodeRef node) {
+
+        if (!providesFullBranchHessian()) {
+            throw new UnsupportedOperationException("Full branch Hessian is only available for branch lengths " +
+                    "(the branch-rate and node-height gradients), not from " + getClass().getSimpleName());
+        }
+        if (epochProcessDelegate != null) {
+            throw new UnsupportedOperationException("Full branch Hessian is not available with epoch augmentation");
+        }
+        if (evolutionaryProcessDelegate instanceof RewardAwareSubstitutionModelDelegate) {
+            throw new UnsupportedOperationException("Full branch Hessian is not available when the branch model " +
+                    "supplies the transition matrices (they are not exp(t Q))");
+        }
+        if (evolutionaryProcessDelegate instanceof SubstitutionModelDelegate) {
+            SubstitutionModelDelegate delegate = (SubstitutionModelDelegate) evolutionaryProcessDelegate;
+            for (int nodeNum = 0; nodeNum < tree.getNodeCount(); nodeNum++) {
+                if (!tree.isRoot(tree.getNode(nodeNum)) && delegate.getSubstitutionOrder(nodeNum).length > 1) {
+                    throw new UnsupportedOperationException("Full branch Hessian is not available for branch models " +
+                            "that convolve transition matrices on a branch (e.g. epoch models)");
+                }
+            }
+        }
+        if (preOrderType != DiscretePartialsType.BOTTOM) {
+            throw new UnsupportedOperationException("Full branch Hessian needs BOTTOM pre-order partials");
+        }
+
+        //update all preOrder partials first
+        simulationProcess.cacheSimulatedTraits(node);
+
+        if (!substitutionProcessKnown) {
+            cacheDifferentialMassMatrix(tree, false);
+            substitutionProcessKnown = true;
+        }
+
+        final int count = tree.getNodeCount() - 1;
+        if (preOrderOperationCount != count) {
+            throw new IllegalStateException("Expected one pre-order operation per branch: " + preOrderOperationCount
+                    + " operations, " + count + " branches");
+        }
+
+        final int[] postBufferIndices = new int[count];
+        final int[] preBufferIndices = new int[count];
+        final int[] derivativeMatrixIndices = new int[count];
+
+        int u = 0;
+        for (int nodeNum = 0; nodeNum < tree.getNodeCount(); nodeNum++) {
+            if (!tree.isRoot(tree.getNode(nodeNum))) {
+                postBufferIndices[u] = getPostOrderPartialIndex(nodeNum);
+                preBufferIndices[u] = getPreOrderPartialIndex(nodeNum);
+                derivativeMatrixIndices[u] = getFirstDerivativeMatrixBufferIndex(nodeNum);
+                u++;
+            }
+        }
+
+        final double[] hessian = new double[count * count];
+        beagle.calculateEdgeHessian(postBufferIndices, preBufferIndices, derivativeMatrixIndices, new int[] { 0 },
+                count, preOrderOperations, preOrderOperationCount, null, hessian);
+
+        return hessian;
+    }
+
+    /**
+     * Whether getFullHessian is the Hessian with respect to the branch lengths: true where the first-derivative
+     * buffers hold each branch's (rate-scaled) Q (DiscreteTraitBranchRateDelegate), false elsewhere
+     */
+    protected boolean providesFullBranchHessian() {
+        return false;
+    }
+
+    protected String getFullHessianTraitName() {
+        return getHessianTraitName() + FULL_HESSIAN_SUFFIX;
+    }
+
+    public static final String FULL_HESSIAN_SUFFIX = "Full";
+
     @Override
     protected void constructTraits(Helper treeTraitHelper) {
 
@@ -307,6 +395,23 @@ public abstract class AbstractBeagleBranchGradientDelegate extends AbstractBeagl
             @Override
             public double[] getTrait(Tree tree, NodeRef node) {
                 return getHessian(tree, node);
+            }
+        });
+
+        treeTraitHelper.addTrait(new TreeTrait.DA() {
+            @Override
+            public String getTraitName() {
+                return getFullHessianTraitName();
+            }
+
+            @Override
+            public Intent getIntent() {
+                return Intent.WHOLE_TREE;
+            }
+
+            @Override
+            public double[] getTrait(Tree tree, NodeRef node) {
+                return getFullHessian(tree, node);
             }
         });
     }

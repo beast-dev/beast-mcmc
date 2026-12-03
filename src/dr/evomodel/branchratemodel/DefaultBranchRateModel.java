@@ -174,4 +174,10 @@ public final class DefaultBranchRateModel implements BranchRateModel, Differenti
                                                     int from, int to) {
         return diagonalHessian;
     }
+
+    @Override
+    public double[][] updateHessianLogDensity(double[][] hessian, double[] gradient, double[] value,
+                                              int from, int to) {
+        return hessian;
+    }
 }

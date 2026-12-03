@@ -133,6 +133,47 @@ public class NodeHeightGradientForDiscreteTrait extends DiscreteTraitBranchRateG
         return diagonalHessian;
     }
 
+    /**
+     * The full Hessian with respect to the internal node heights: J^T H J, with H the Hessian with respect to the
+     * branch lengths (BEAGLE's calculateEdgeHessian) and J[b][i] = d length_b / d height_i = +rate_b at the parent of
+     * branch b and -rate_b at its child. Exact when the branch rates do not depend on the node heights.
+     */
+    @Override
+    public double[][] getHessianLogDensity() {
+
+        final int count = tree.getNodeCount() - 1;
+        final int internalCount = tree.getInternalNodeCount();
+        final int externalCount = tree.getExternalNodeCount();
+        final double[] hessian = (double[]) treeDataLikelihood.getTreeTrait(
+                DiscreteTraitNodeHeightDelegate.FULL_HESSIAN_TRAIT_NAME).getTrait(tree, null);
+
+        // per branch: the internal-node index of its parent and of its child (-1 for a tip), and its rate
+        final int[] parentIndex = new int[count];
+        final int[] childIndex = new int[count];
+        final double[] rate = new double[count];
+        for (int n = 0; n < tree.getNodeCount(); ++n) {
+            final NodeRef node = tree.getNode(n);
+            if (!tree.isRoot(node)) {
+                final int b = getParameterIndexFromNode(node);
+                parentIndex[b] = tree.getParent(node).getNumber() - externalCount;
+                childIndex[b] = tree.isExternal(node) ? -1 : node.getNumber() - externalCount;
+                rate[b] = treeDataLikelihood.getBranchRateModel().getBranchRate(tree, node);
+            }
+        }
+
+        final double[][] result = new double[internalCount][internalCount];
+        for (int a = 0; a < count; ++a) {
+            for (int b = 0; b < count; ++b) {
+                final double h = hessian[a * count + b] * rate[a] * rate[b];
+                result[parentIndex[a]][parentIndex[b]] += h;
+                if (childIndex[b] >= 0) result[parentIndex[a]][childIndex[b]] -= h;
+                if (childIndex[a] >= 0) result[childIndex[a]][parentIndex[b]] -= h;
+                if (childIndex[a] >= 0 && childIndex[b] >= 0) result[childIndex[a]][childIndex[b]] += h;
+            }
+        }
+        return result;
+    }
+
     protected int getParameterIndexFromNode(NodeRef node) {
         return indexHelper.getParameterIndexFromNodeNumber(node.getNumber());
     }

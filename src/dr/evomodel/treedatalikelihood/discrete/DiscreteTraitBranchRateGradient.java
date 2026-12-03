@@ -157,9 +157,41 @@ public class DiscreteTraitBranchRateGradient
         return result;
     }
 
+    /**
+     * The full Hessian: (c c^T) o H + diag(g o c2) in the per-branch rates, with H the Hessian with respect to the
+     * branch lengths (BEAGLE's calculateEdgeHessian), g the gradient, c = d length / d rate and c2 the second
+     * derivative, then mapped to the rate parameter by the branch rate model (updateHessianLogDensity).
+     */
     @Override
     public double[][] getHessianLogDensity() {
-        throw new RuntimeException("Not yet implemented");
+
+        final int count = tree.getNodeCount() - 1;
+        final double[] hessian = (double[]) treeDataLikelihood.getTreeTrait(
+                DiscreteTraitBranchRateDelegate.FULL_HESSIAN_TRAIT_NAME).getTrait(tree, null);
+        final double[] gradient = (double[]) treeTraitProvider.getTrait(tree, null);
+
+        // indexed by branch (node number with the root skipped), as in getGradientLogDensity
+        final double[] chain = new double[count];
+        final double[] chainSecond = new double[count];
+        int v = 0;
+        for (int i = 0; i < tree.getNodeCount(); ++i) {
+            final NodeRef node = tree.getNode(i);
+            if (!tree.isRoot(node)) {
+                chain[v] = getChainGradient(tree, node);
+                chainSecond[v] = getChainSecondDerivative(tree, node);
+                v++;
+            }
+        }
+
+        final double[][] result = new double[count][count];
+        for (int i = 0; i < count; ++i) {
+            for (int j = 0; j < count; ++j) {
+                result[i][j] = hessian[i * count + j] * (chain[i] * chain[j]); // symmetric, as H
+            }
+            result[i][i] += gradient[i] * chainSecond[i];
+        }
+
+        return branchRateModel.updateHessianLogDensity(result, gradient, null, 0, count);
     }
 
     public double[] getGradientLogDensity() {

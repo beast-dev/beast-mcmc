@@ -131,6 +131,12 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
     }
 
     @Override
+    public double[][] updateHessianLogDensity(double[][] hessian, double[] gradient, double[] value,
+                                              int from, int to) {
+        return hessian;
+    }
+
+    @Override
     public void forEachOverRates(NodeRateMap map) {
         rates.forEach(map);
     }

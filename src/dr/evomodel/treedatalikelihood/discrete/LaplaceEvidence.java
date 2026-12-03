@@ -28,9 +28,13 @@
 package dr.evomodel.treedatalikelihood.discrete;
 
 import com.github.lbfgs4j.liblbfgs.Function;
+import dr.inference.hmc.GradientWrtParameterProvider;
+import dr.inference.hmc.HessianWrtParameterProvider;
+import dr.util.Transform;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Logger;
 
 /**
  * The curvature of a maximizer's objective at its optimum, in the coordinates it optimizes (y, after the transform),
@@ -47,9 +51,21 @@ import java.util.List;
  * (and the covariance, for Wald intervals in y) does not.
  * <p>
  * Coordinates held at a bound and the stick-breaking simplex's dependent coordinate are left out: the evidence and
- * covariance are conditional on the held values. The Hessian is the central difference of the objective's gradient,
- * symmetrized; its log determinant comes from a Cholesky factorization, so a matrix that is not positive definite
- * (not a maximum, or flat in some direction) fails instead of giving a number.
+ * covariance are conditional on the held values. The log determinant comes from a Cholesky factorization, so a matrix
+ * that is not positive definite (not a maximum, or flat in some direction) fails instead of giving a number.
+ * <p>
+ * The Hessian comes from one of two sources ({@link HessianSource}). NUMERIC takes central differences of the
+ * objective's gradient, which costs two model gradients per coordinate. ANALYTIC takes the full Hessian H of log p in
+ * the parameter x from the maximizer's gradient (a {@link HessianWrtParameterProvider}, such as the BEAGLE branch-rate
+ * or node-height gradient) and moves it to y = f(x) with the chain rule,
+ * <pre>
+ *     d2 l/dy2 = J^T H J + d/dy [ g_y(c, y) ],   J = dx/dy,   c = d log p/dx at the mode held fixed,
+ * </pre>
+ * where g_y(c, y) is the maximizer's own map from an x-gradient to its y-gradient (with the log-Jacobian term when it
+ * includes the Jacobian). g_y is affine in c, so J^T v = g_y(v, y) - g_y(0, y), and the second term, which holds the
+ * transform's second derivatives and the log-Jacobian's Hessian, is a central difference of g_y over y alone: it
+ * evaluates the transform only, never the model. AUTO uses ANALYTIC when the gradient provides a full Hessian and
+ * NUMERIC otherwise, or when the full Hessian throws.
  *
  * @author Xiang Ji
  * @author Marc A. Suchard
@@ -58,19 +74,49 @@ public class LaplaceEvidence {
 
     private static final double RELATIVE_STEP = 1E-4;
 
+    private static final Logger LOGGER = Logger.getLogger("dr.evomodel");
+
+    /**
+     * Where the Hessian comes from: see the class comment.
+     */
+    public enum HessianSource {
+        AUTO, ANALYTIC, NUMERIC;
+
+        public static HessianSource parse(String name) {
+            for (HessianSource source : values()) {
+                if (source.name().equalsIgnoreCase(name)) {
+                    return source;
+                }
+            }
+            throw new IllegalArgumentException("Unknown Hessian source '" + name + "': use auto, analytic or numeric");
+        }
+    }
+
     private final MaximizerWrtParameter maximizer;
     private final int[] coordinates; // the free coordinates of the optimum
     private final double[] mode; // the optimum, in y
     private final double[][] precision; // A, over the free coordinates
     private final double logDet; // log det A
     private final double[][] covariance; // A^-1
+    private final HessianSource used; // ANALYTIC or NUMERIC
 
     /**
-     * Computes the curvature at the maximizer's latest optimum.
+     * Computes the curvature at the maximizer's latest optimum with central differences of its gradient.
      *
      * @throws IllegalStateException when the maximizer has not run, or A is not positive definite
      */
     public LaplaceEvidence(MaximizerWrtParameter maximizer) {
+        this(maximizer, HessianSource.NUMERIC);
+    }
+
+    /**
+     * Computes the curvature at the maximizer's latest optimum.
+     *
+     * @param source where the Hessian comes from: see the class comment
+     * @throws IllegalStateException when the maximizer has not run, A is not positive definite, or source is ANALYTIC
+     *                               and the gradient provides no full Hessian
+     */
+    public LaplaceEvidence(MaximizerWrtParameter maximizer, HessianSource source) {
         if (!maximizer.wasExecuted()) {
             throw new IllegalStateException("The maximizer has not run: there is no optimum to approximate at");
         }
@@ -89,7 +135,21 @@ public class LaplaceEvidence {
             coordinates[i] = free.get(i);
         }
 
-        precision = negativeHessian(maximizer.getFunction(), mode, coordinates);
+        double[][] analytic = null;
+        if (source != HessianSource.NUMERIC) {
+            try {
+                analytic = analyticNegativeHessian(maximizer, mode, coordinates);
+            } catch (RuntimeException e) {
+                if (source == HessianSource.ANALYTIC) {
+                    throw new IllegalStateException("No analytic Hessian for " + maximizer.getGradient().getClass()
+                            .getSimpleName() + ": " + e.getMessage(), e);
+                }
+                LOGGER.info("LaplaceEvidence: no analytic Hessian (" + e.getMessage() + "); using central differences");
+                maximizer.getFunction().valueAt(mode);
+            }
+        }
+        used = analytic != null ? HessianSource.ANALYTIC : HessianSource.NUMERIC;
+        precision = analytic != null ? analytic : negativeHessian(maximizer.getFunction(), mode, coordinates);
         double[][] lower = cholesky(precision);
         double sum = 0.0;
         for (int i = 0; i < lower.length; ++i) {
@@ -142,6 +202,13 @@ public class LaplaceEvidence {
         return logDet;
     }
 
+    /**
+     * @return the source the Hessian came from: ANALYTIC or NUMERIC
+     */
+    public HessianSource getHessianSource() {
+        return used;
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
 
     // -d2 l/dy2 over the coordinates, by central differences of the objective's gradient (that of -l), symmetrized;
@@ -173,6 +240,94 @@ public class LaplaceEvidence {
             }
         }
         return hessian;
+    }
+
+    // -d2 l/dy2 over the coordinates from the gradient's full Hessian in x and the chain rule (class comment); the
+    // model is left at the mode. Throws when the gradient provides no full Hessian.
+    static double[][] analyticNegativeHessian(MaximizerWrtParameter maximizer, double[] mode, int[] coordinates) {
+        final GradientWrtParameterProvider gradient = maximizer.getGradient();
+        if (!(gradient instanceof HessianWrtParameterProvider)) {
+            throw new UnsupportedOperationException(gradient.getClass().getSimpleName() + " is not a Hessian provider");
+        }
+        final Function function = maximizer.getFunction();
+        final Transform transform = maximizer.getTransform();
+        final boolean jacobian = maximizer.includesJacobian();
+        final int n = mode.length;
+        if (gradient.getDimension() != n) {
+            throw new UnsupportedOperationException("the transform changes the dimension (" + gradient.getDimension()
+                    + " to " + n + ")");
+        }
+
+        function.gradientAt(mode); // the model at the mode
+        final double[][] hx = ((HessianWrtParameterProvider) gradient).getHessianLogDensity();
+        final double[] c = gradient.getGradientLogDensity();
+        if (hx.length != n || hx[0].length != n) {
+            throw new UnsupportedOperationException("the full Hessian is " + hx.length + " x " + hx[0].length +
+                    ", not " + n + " x " + n);
+        }
+
+        final double[][] hy = new double[n][n]; // d2 l/dy2
+        if (transform == null) {
+            for (int i = 0; i < n; ++i) {
+                System.arraycopy(hx[i], 0, hy[i], 0, n);
+            }
+        } else {
+            // J^T H J: B = J^T H column by column (H is symmetric), then J^T B^T row by row
+            final double[] offset = gradientInY(transform, jacobian, new double[n], mode);
+            final double[][] b = new double[n][n];
+            for (int j = 0; j < n; ++j) {
+                final double[] column = new double[n];
+                for (int i = 0; i < n; ++i) {
+                    column[i] = hx[i][j];
+                }
+                final double[] mapped = gradientInY(transform, jacobian, column, mode);
+                for (int i = 0; i < n; ++i) {
+                    b[i][j] = mapped[i] - offset[i];
+                }
+            }
+            for (int i = 0; i < n; ++i) {
+                final double[] mapped = gradientInY(transform, jacobian, b[i], mode);
+                for (int j = 0; j < n; ++j) {
+                    hy[i][j] = mapped[j] - offset[j];
+                }
+            }
+            // the transform's own curvature: d/dy g_y(c, y), with c fixed, by central differences of the transform
+            final double[] point = mode.clone();
+            for (final int j : coordinates) {
+                final double h = RELATIVE_STEP * Math.max(1.0, Math.abs(mode[j]));
+                point[j] = mode[j] + h;
+                final double[] plus = gradientInY(transform, jacobian, c, point);
+                point[j] = mode[j] - h;
+                final double[] minus = gradientInY(transform, jacobian, c, point);
+                point[j] = mode[j];
+                for (final int i : coordinates) {
+                    hy[i][j] += (plus[i] - minus[i]) / (2.0 * h);
+                }
+            }
+        }
+        // a transform's inverse can write into the model (the ratio transform sets the node heights): put it back
+        function.valueAt(mode);
+
+        final int k = coordinates.length;
+        final double[][] result = new double[k][k];
+        for (int a = 0; a < k; ++a) {
+            for (int b = 0; b <= a; ++b) {
+                final double mean = -0.5 * (hy[coordinates[a]][coordinates[b]] + hy[coordinates[b]][coordinates[a]]);
+                result[a][b] = mean;
+                result[b][a] = mean;
+            }
+        }
+        return result;
+    }
+
+    // the maximizer's map from an x-gradient of log p to the y-gradient of l at y (MaximizerWrtParameter.evaluate)
+    private static double[] gradientInY(Transform transform, boolean jacobian, double[] gradientInX, double[] y) {
+        final int n = y.length;
+        if (jacobian) {
+            final double[] x = transform.inverse(y, 0, n);
+            return transform.updateGradientLogDensity(gradientInX, x, 0, n);
+        }
+        return transform.updateGradientInverseUnWeightedLogDensity(gradientInX, y, 0, n);
     }
 
     /**

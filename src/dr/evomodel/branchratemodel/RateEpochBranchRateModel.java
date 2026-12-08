@@ -41,7 +41,7 @@ import dr.inference.model.Variable;
  *
  * @author Andrew Rambaut
  */
-public class RateEpochBranchRateModel extends AbstractBranchRateModel {
+public class RateEpochBranchRateModel extends AbstractBranchRateModel implements HeightDifferentiableBranchRates {
 
     protected final Parameter[] timeParameters;
     protected final Parameter[] rateParameters;
@@ -124,6 +124,46 @@ public class RateEpochBranchRateModel extends AbstractBranchRateModel {
 
     protected double normalizeRate(double rate) {
         return rate;
+    }
+
+    /**
+     * @return the rate of the epoch containing the given height, using the same epoch boundaries as
+     * {@link #getBranchRate(Tree, NodeRef)}
+     */
+    public double getEpochRateAtHeight(double height) {
+        int i = 0;
+        while (i < timeParameters.length && height > timeParameters[i].getParameterValue(0)) {
+            i++;
+        }
+        return rateParameters[i].getParameterValue(0);
+    }
+
+    // The branch rate is the time average rbar = I / L of the epoch rates over the branch, with
+    // L = parentHeight - nodeHeight and I the integrated rate; dI/dParentHeight = r(parentHeight) and
+    // dI/dNodeHeight = -r(nodeHeight). normalizeRate() is the identity here (see ContinuousEpochBranchRateModel).
+
+    @Override
+    public double getLogRateDerivativeWrtParentHeight(Tree tree, NodeRef node) {
+        final double nodeHeight = tree.getNodeHeight(node);
+        final double parentHeight = tree.getNodeHeight(tree.getParent(node));
+        final double length = parentHeight - nodeHeight;
+        if (length <= 0.0) {
+            return 0.0;
+        }
+        final double averageRate = getBranchRate(tree, node);
+        return (getEpochRateAtHeight(parentHeight) / averageRate - 1.0) / length;
+    }
+
+    @Override
+    public double getLogRateDerivativeWrtNodeHeight(Tree tree, NodeRef node) {
+        final double nodeHeight = tree.getNodeHeight(node);
+        final double parentHeight = tree.getNodeHeight(tree.getParent(node));
+        final double length = parentHeight - nodeHeight;
+        if (length <= 0.0) {
+            return 0.0;
+        }
+        final double averageRate = getBranchRate(tree, node);
+        return (1.0 - getEpochRateAtHeight(nodeHeight) / averageRate) / length;
     }
 
 }

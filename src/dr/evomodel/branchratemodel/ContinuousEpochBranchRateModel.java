@@ -81,6 +81,21 @@ public class ContinuousEpochBranchRateModel extends RateEpochBranchRateModel {
         return rate / normalization;
     }
 
+    // The normalization depends on the root height, so every branch rate depends on a height other than its
+    // own two ends; that is not expressible per branch end.
+
+    @Override
+    public double getLogRateDerivativeWrtParentHeight(dr.evolution.tree.Tree tree, dr.evolution.tree.NodeRef node) {
+        throw new UnsupportedOperationException("Node-height derivatives are not implemented for continuously " +
+                "normalized epoch rates");
+    }
+
+    @Override
+    public double getLogRateDerivativeWrtNodeHeight(dr.evolution.tree.Tree tree, dr.evolution.tree.NodeRef node) {
+        throw new UnsupportedOperationException("Node-height derivatives are not implemented for continuously " +
+                "normalized epoch rates");
+    }
+
     private Parameter rootHeight;
     private double normalization;
     private double savedNormalization;

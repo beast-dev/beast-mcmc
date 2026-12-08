@@ -52,6 +52,16 @@ public interface BranchSpecificFixedEffects {
 
     double getEffect(final Tree tree, final NodeRef node);
 
+    /**
+     * @return d getEffect(tree, node) / d(height of the parent of node); zero unless a covariate depends on node heights
+     */
+    default double getEffectDerivativeWrtParentHeight(final Tree tree, final NodeRef node) { return 0.0; }
+
+    /**
+     * @return d getEffect(tree, node) / d(height of node); zero unless a covariate depends on node heights
+     */
+    default double getEffectDerivativeWrtNodeHeight(final Tree tree, final NodeRef node) { return 0.0; }
+
     double[] getDesignVector(final Tree tree, final NodeRef node);
 
     Parameter getFixedEffectsParameter();
@@ -201,6 +211,18 @@ public interface BranchSpecificFixedEffects {
         }
 
         @Override
+        public double getEffectDerivativeWrtParentHeight(Tree tree, NodeRef node) {
+            final double inner = effects.getEffectDerivativeWrtParentHeight(tree, node);
+            return inner == 0.0 ? 0.0 : transform.gradientInverse(effects.getEffect(tree, node)) * inner;
+        }
+
+        @Override
+        public double getEffectDerivativeWrtNodeHeight(Tree tree, NodeRef node) {
+            final double inner = effects.getEffectDerivativeWrtNodeHeight(tree, node);
+            return inner == 0.0 ? 0.0 : transform.gradientInverse(effects.getEffect(tree, node)) * inner;
+        }
+
+        @Override
         public double[] getDesignVector(Tree tree, NodeRef node) {
             return effects.getDesignVector(tree, node);
         }
@@ -326,6 +348,37 @@ public interface BranchSpecificFixedEffects {
 
         private double transformFromBranchRateModel(double x) {
             return Math.log(x);
+        }
+
+        // The design entry of a branch-rate covariate is log(rate); covariates of other kinds are taken as
+        // independent of node heights.
+
+        @Override
+        public double getEffectDerivativeWrtParentHeight(Tree tree, NodeRef node) {
+            double derivative = 0.0;
+            int offset = (hasIntercept ? 1 : 0) + categoryProviders.size() + valueProviders.size();
+            for (BranchRates branchRates : branchRateProviders) {
+                if (branchRates instanceof HeightDifferentiableBranchRates) {
+                    derivative += coefficients.getParameterValue(offset) *
+                            ((HeightDifferentiableBranchRates) branchRates).getLogRateDerivativeWrtParentHeight(tree, node);
+                }
+                ++offset;
+            }
+            return derivative;
+        }
+
+        @Override
+        public double getEffectDerivativeWrtNodeHeight(Tree tree, NodeRef node) {
+            double derivative = 0.0;
+            int offset = (hasIntercept ? 1 : 0) + categoryProviders.size() + valueProviders.size();
+            for (BranchRates branchRates : branchRateProviders) {
+                if (branchRates instanceof HeightDifferentiableBranchRates) {
+                    derivative += coefficients.getParameterValue(offset) *
+                            ((HeightDifferentiableBranchRates) branchRates).getLogRateDerivativeWrtNodeHeight(tree, node);
+                }
+                ++offset;
+            }
+            return derivative;
         }
 
         private void addIntercept(double[] design) {

@@ -32,6 +32,7 @@ import beagle.Beagle;
 import dr.evolution.tree.NodeRef;
 import dr.evolution.tree.Tree;
 import dr.evomodel.branchratemodel.DifferentiableBranchRates;
+import dr.evomodel.branchratemodel.HeightDifferentiableBranchRates;
 import dr.evomodel.treedatalikelihood.BeagleDataLikelihoodDelegate;
 
 import java.util.Arrays;
@@ -82,10 +83,10 @@ public class DiscreteTraitNodeHeightDelegate extends DiscreteTraitBranchRateDele
                 for (int j = 0; j < tree.getChildCount(node); j++) {
                     NodeRef childNode = tree.getChild(node, j);
                     final int childNodeIndex = getParameterIndex(childNode, tree);
-                    first[i] += branchGradient[childNodeIndex] * branchRates.getBranchRate(tree, childNode);
+                    first[i] += branchGradient[childNodeIndex] * getBranchLengthDerivativeWrtParentHeight(tree, childNode);
                 }
                 if (!tree.isRoot(node)) {
-                    first[i] -= branchGradient[getParameterIndex(node, tree)] * branchRates.getBranchRate(tree, node);
+                    first[i] += branchGradient[getParameterIndex(node, tree)] * getBranchLengthDerivativeWrtNodeHeight(tree, node);
                 }
             }
         }
@@ -93,6 +94,7 @@ public class DiscreteTraitNodeHeightDelegate extends DiscreteTraitBranchRateDele
 
 
         if (second != null) {
+            checkRatesDoNotDependOnHeights(tree);
             final int internalNodeCount = tree.getInternalNodeCount();
             double[][] sisterBranchesSecondDerivatives = new double[internalNodeCount][];
             double[][] currentAndParentBranchesSecondDerivatives = new double[tree.getNodeCount() - 1][];
@@ -239,6 +241,7 @@ public class DiscreteTraitNodeHeightDelegate extends DiscreteTraitBranchRateDele
             throw new UnsupportedOperationException("Node-height second derivatives are not yet supported with " +
                     "augmented epoch nodes");
         }
+        checkRatesDoNotDependOnHeights(tree);
 
         final double[] bottom = new double[tree.getNodeCount() - 1];
         final double[] top = new double[tree.getNodeCount() - 1];
@@ -256,6 +259,46 @@ public class DiscreteTraitNodeHeightDelegate extends DiscreteTraitBranchRateDele
             }
             if (!tree.isRoot(node)) {
                 first[i] -= bottom[getParameterIndex(node, tree)] * branchRates.getBranchRate(tree, node);
+            }
+        }
+    }
+
+    /*
+     * The expected number of substitutions on the branch above node is b = rate * (parentHeight - nodeHeight).
+     * When the rate itself depends on the two heights (e.g. a time-averaged epoch rate), db/dh includes
+     * rate * length * dlog(rate)/dh as well as the length term.
+     */
+    private double getBranchLengthDerivativeWrtParentHeight(Tree tree, NodeRef node) {
+        final double rate = branchRates.getBranchRate(tree, node);
+        if (branchRates instanceof HeightDifferentiableBranchRates) {
+            final double length = tree.getNodeHeight(tree.getParent(node)) - tree.getNodeHeight(node);
+            return rate * (1.0 + length *
+                    ((HeightDifferentiableBranchRates) branchRates).getLogRateDerivativeWrtParentHeight(tree, node));
+        }
+        return rate;
+    }
+
+    private double getBranchLengthDerivativeWrtNodeHeight(Tree tree, NodeRef node) {
+        final double rate = branchRates.getBranchRate(tree, node);
+        if (branchRates instanceof HeightDifferentiableBranchRates) {
+            final double length = tree.getNodeHeight(tree.getParent(node)) - tree.getNodeHeight(node);
+            return rate * (-1.0 + length *
+                    ((HeightDifferentiableBranchRates) branchRates).getLogRateDerivativeWrtNodeHeight(tree, node));
+        }
+        return -rate;
+    }
+
+    // The second-derivative and augmented-epoch code paths treat branch rates as constant in the node heights.
+    private void checkRatesDoNotDependOnHeights(Tree tree) {
+        if (branchRates instanceof HeightDifferentiableBranchRates) {
+            final HeightDifferentiableBranchRates rates = (HeightDifferentiableBranchRates) branchRates;
+            for (int i = 0; i < tree.getNodeCount(); ++i) {
+                final NodeRef node = tree.getNode(i);
+                if (!tree.isRoot(node) && (rates.getLogRateDerivativeWrtParentHeight(tree, node) != 0.0
+                        || rates.getLogRateDerivativeWrtNodeHeight(tree, node) != 0.0)) {
+                    throw new UnsupportedOperationException("This node-height derivative assumes branch rates " +
+                            "that do not depend on node heights");
+                }
             }
         }
     }

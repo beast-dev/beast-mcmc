@@ -52,7 +52,8 @@ import java.util.function.DoubleBinaryOperator;
  * @author Marc A. Suchard
  * @author Alexei Drummond
  */
-public class ArbitraryBranchRates extends AbstractBranchRateModel implements DifferentiableBranchRates, Citable {
+public class ArbitraryBranchRates extends AbstractBranchRateModel implements DifferentiableBranchRates,
+        HeightDifferentiableBranchRates, Citable {
 
     // The rates of each branch
     private final TreeParameterModel rates;
@@ -152,6 +153,28 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
         return rates.getNodeValue(tree, node);
     }
 
+    // The rate is (transformed random effect) * location effect, so d log(rate) / d height = d log(location) / d height.
+
+    @Override
+    public double getLogRateDerivativeWrtParentHeight(final Tree tree, final NodeRef node) {
+        final BranchSpecificFixedEffects location = transform.getLocationEffects();
+        if (location == null) {
+            return 0.0;
+        }
+        final double derivative = location.getEffectDerivativeWrtParentHeight(tree, node);
+        return derivative == 0.0 ? 0.0 : derivative / location.getEffect(tree, node);
+    }
+
+    @Override
+    public double getLogRateDerivativeWrtNodeHeight(final Tree tree, final NodeRef node) {
+        final BranchSpecificFixedEffects location = transform.getLocationEffects();
+        if (location == null) {
+            return 0.0;
+        }
+        final double derivative = location.getEffectDerivativeWrtNodeHeight(tree, node);
+        return derivative == 0.0 ? 0.0 : derivative / location.getEffect(tree, node);
+    }
+
     public int getParameterIndexFromNode(final NodeRef node) {
         return rates.getParameterIndexFromNodeNumber(node.getNumber());
     }
@@ -241,6 +264,11 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
         double upper();
 
         double randomize(double raw);
+
+        /**
+         * @return the location (fixed effects) that multiplies the rate, or null if there is none
+         */
+        default BranchSpecificFixedEffects getLocationEffects() { return null; }
 
         abstract class Base implements BranchRateTransform {
             @Override
@@ -341,6 +369,11 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
 
             private final BranchSpecificFixedEffects location;
 
+            @Override
+            public BranchSpecificFixedEffects getLocationEffects() {
+                return location;
+            }
+
             MultiplyByLocation(String name, BranchSpecificFixedEffects location) {
                 super(name);
                 this.location = location;
@@ -405,6 +438,11 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
 
         class LocationShrinkage extends AbstractModel implements BranchRateTransform {
             private final BranchSpecificFixedEffects location;
+
+            @Override
+            public BranchSpecificFixedEffects getLocationEffects() {
+                return location;
+            }
 
             public LocationShrinkage(String name, BranchSpecificFixedEffects location) {
                 super(name);
@@ -482,6 +520,11 @@ public class ArbitraryBranchRates extends AbstractBranchRateModel implements Dif
             private double transformSigma;
 
             private boolean transformKnown;
+
+            @Override
+            public BranchSpecificFixedEffects getLocationEffects() {
+                return location;
+            }
 
             LocationScaleLogNormal(String name, BranchSpecificFixedEffects location, Parameter scale) {
                 this(name, location, scale, getMuPhi(1.0), getSigmaPhi(1.0));

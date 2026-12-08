@@ -85,16 +85,7 @@ public class TMRCAStatistic extends TreeStatistic {
      */
     public double getStatisticValue(int dim) {
 
-        NodeRef node;
-        if (leafSet != null) {
-            node = TreeUtils.getCommonAncestorNode(tree, leafSet);
-            if (forParent && !tree.isRoot(node)) {
-                node = tree.getParent(node);
-            }
-        } else {
-            node = tree.getRoot();
-        }
-        if (node == null) throw new RuntimeException("No node found that is MRCA of " + leafSet);
+        NodeRef node = getNode();
 
         if (!Double.isNaN(mostRecentTipTime)) {
             if (isBackwards) {
@@ -105,6 +96,32 @@ public class TMRCAStatistic extends TreeStatistic {
         } else {
             return tree.getNodeHeight(node);
         }
+    }
+
+    /**
+     * @return the node whose height this statistic reports (the MRCA, its parent when the stem is included,
+     * or the root when no taxa are given).
+     */
+    public NodeRef getNode() {
+        NodeRef node;
+        if (leafSet != null) {
+            node = TreeUtils.getCommonAncestorNode(tree, leafSet);
+            if (forParent && !tree.isRoot(node)) {
+                node = tree.getParent(node);
+            }
+        } else {
+            node = tree.getRoot();
+        }
+        if (node == null) throw new RuntimeException("No node found that is MRCA of " + leafSet);
+        return node;
+    }
+
+    /**
+     * @return the derivative of the statistic value with respect to the height of {@link #getNode()}:
+     * -1 for an absolute date in forward time, +1 otherwise.
+     */
+    public double getDerivativeWrtNodeHeight() {
+        return (!Double.isNaN(mostRecentTipTime) && !isBackwards) ? -1.0 : 1.0;
     }
 
     private Tree tree = null;

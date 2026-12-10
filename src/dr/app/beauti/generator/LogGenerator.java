@@ -469,8 +469,13 @@ public class LogGenerator extends Generator {
             case FIXED_LOCAL_CLOCK:
                 tag = LocalClockModelParser.LOCAL_CLOCK_MODEL;
                 break;
+
             case AUTOCORRELATED:
                 tag = ACLikelihoodParser.AC_LIKELIHOOD;
+                break;
+
+            case MIXED_EFFECTS_CLOCK:
+                tag = ArbitraryBranchRatesParser.ARBITRARY_BRANCH_RATES;
                 break;
 
             default:

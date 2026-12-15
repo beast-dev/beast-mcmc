@@ -935,7 +935,6 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         // the plugin's automatic rule (BeagleCPUHierarchicalImpl createInstance and buildClasses, default kernel)
         private static final int MIN_STATES = 9;
         private static final int FUSED_MAX_STATES = 128;
-        private static final int FUSED_MIN_PATTERNS = 1000;
 
         public final int patternCount;
         public final int classCount;
@@ -967,7 +966,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         }
 
         public boolean automaticRuleAggregates() {
-            final boolean fusedBand = stateCount <= FUSED_MAX_STATES && patternCount >= FUSED_MIN_PATTERNS;
+            final boolean fusedBand = stateCount <= FUSED_MAX_STATES;
             return stateCount >= MIN_STATES && !fusedBand && getRatio() < getThreshold();
         }
 
@@ -1000,7 +999,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
             if (stateCount < MIN_STATES) {
                 return "not aggregated (too few states)";
             }
-            if (stateCount <= FUSED_MAX_STATES && patternCount >= FUSED_MIN_PATTERNS) {
+            if (stateCount <= FUSED_MAX_STATES) {
                 return "not aggregated (the fused kernel applies)";
             }
             return getRatio() < getThreshold() ? "aggregated" : "not aggregated (r above the threshold)";

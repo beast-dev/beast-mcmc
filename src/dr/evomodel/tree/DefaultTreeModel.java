@@ -128,6 +128,11 @@ public class DefaultTreeModel extends TreeModel {
             }
         } while (node != root);
 
+        initialInternalHeightParameters = new Parameter[internalNodeCount];
+        for (int k = 0; k < internalNodeCount; k++) {
+            initialInternalHeightParameters[k] = nodes[externalNodeCount + k].heightParameter;
+        }
+
         // must be done here to allow programmatic running of BEAST
         setupHeightBounds();
     }
@@ -647,6 +652,54 @@ public class DefaultTreeModel extends TreeModel {
 
         remapParameterNodes();
         this.setRoot(nodes[newRootIndex]);
+    }
+
+    @Override
+    public int[] getInternalNodeParameterOrder() {
+        int[] order = new int[internalNodeCount];
+        for (int i = 0; i < internalNodeCount; i++) {
+            order[i] = -1;
+            for (int k = 0; k < internalNodeCount; k++) {
+                if (nodes[externalNodeCount + i].heightParameter == initialInternalHeightParameters[k]) {
+                    order[i] = k;
+                    break;
+                }
+            }
+            if (order[i] == -1) {
+                return null; // a height parameter that an internal node did not start with: nothing to restore
+            }
+        }
+        return order;
+    }
+
+    @Override
+    public void setInternalNodeParameterOrder(int[] order) {
+        if (order.length != internalNodeCount) {
+            throw new IllegalArgumentException("Expected " + internalNodeCount + " internal nodes, not " + order.length);
+        }
+        boolean[] seen = new boolean[internalNodeCount];
+        for (int k : order) {
+            if (k < 0 || k >= internalNodeCount || seen[k]) {
+                throw new IllegalArgumentException("Not a permutation of the internal nodes' height parameters");
+            }
+            seen[k] = true;
+        }
+        for (int i = 0; i < internalNodeCount; i++) {
+            Parameter wanted = initialInternalHeightParameters[order[i]];
+            Node node = nodes[externalNodeCount + i];
+            if (node.heightParameter != wanted) {
+                for (int j = i + 1; j < internalNodeCount; j++) {
+                    Node other = nodes[externalNodeCount + j];
+                    if (other.heightParameter == wanted) {
+                        swapParameterObjects(node, other);
+                        break;
+                    }
+                }
+                if (node.heightParameter != wanted) {
+                    throw new IllegalStateException("Height parameter " + order[i] + " is not on an internal node");
+                }
+            }
+        }
     }
 
     /**
@@ -1296,6 +1349,8 @@ public class DefaultTreeModel extends TreeModel {
      */
     private Node[] nodes = null;
     private Node[] storedNodes = null;
+    // the internal nodes' height parameter objects, in node number order at construction
+    private Parameter[] initialInternalHeightParameters = null;
 
     /**
      * number of nodes (including root and tips)

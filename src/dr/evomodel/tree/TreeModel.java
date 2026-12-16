@@ -386,6 +386,26 @@ public abstract class TreeModel extends AbstractModel implements MutableTreeMode
     public abstract void adoptTreeStructure(int[] edges, double[] nodeHeights, int[] childOrder, String[] taxaNames);
 
     /**
+     * Which height parameter object each internal node holds. A tree model that moves these objects between nodes
+     * (DefaultTreeModel keeps the root's on the root) has operators on a node height parameter address a node that
+     * depends on the chain's history, so a checkpoint saves and restores it.
+     * @return for each internal node, in node number order, the index of its height parameter object among the
+     * internal nodes' at construction; null if the tree model never moves them
+     */
+    public int[] getInternalNodeParameterOrder() {
+        return null;
+    }
+
+    /**
+     * Restores the assignment of height parameter objects (and of the rate and trait parameter objects that move with
+     * them) to internal nodes; every node keeps its values.
+     * @param order as returned by getInternalNodeParameterOrder
+     */
+    public void setInternalNodeParameterOrder(int[] order) {
+        // nothing to do
+    }
+
+    /**
      * Imports trait information from a file
      * @param edges Edges are provided as index: child number; parent: array entry
      * @param traitModels List of TreeParameterModel object that contain trait information

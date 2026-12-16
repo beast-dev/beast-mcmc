@@ -324,6 +324,10 @@ public class BeastCheckpointer implements StateLoaderSaver {
                     out.print(((AdaptableMCMCOperator)operator).getAdaptableParameter());
                     out.print("\t");
                     out.print(((AdaptableMCMCOperator)operator).getAdaptationCount());
+                    // the tuning value itself: the adaptable parameter is a transform of it that does not always
+                    // give the same value back
+                    out.print("\t");
+                    out.print(((AdaptableMCMCOperator)operator).getRawParameter());
                 }
                 out.println();
                 if (operator instanceof CheckpointableMCMCOperator) {
@@ -360,6 +364,9 @@ public class BeastCheckpointer implements StateLoaderSaver {
 
                     out.println("#node height taxon");
                     int nodeCount = ((TreeModel) model).getNodeCount();
+                    // which height parameter object each internal node holds: a third field on its line
+                    int[] parameterOrder = ((TreeModel) model).getInternalNodeParameterOrder();
+                    int externalNodeCount = ((TreeModel) model).getExternalNodeCount();
                     out.println(nodeCount);
                     for (int i = 0; i < nodeCount; i++) {
                         out.print(((TreeModel) model).getNode(i).getNumber());
@@ -368,6 +375,9 @@ public class BeastCheckpointer implements StateLoaderSaver {
                         if (((TreeModel) model).isExternal(((TreeModel) model).getNode(i))) {
                             out.print("\t");
                             out.print(((TreeModel) model).getNodeTaxon(((TreeModel) model).getNode(i)).getId());
+                        } else if (parameterOrder != null && i >= externalNodeCount) {
+                            out.print("\t");
+                            out.print(parameterOrder[i - externalNodeCount]);
                         }
                         out.println();
                     }
@@ -599,10 +609,33 @@ public class BeastCheckpointer implements StateLoaderSaver {
                 operator.setAcceptCount(Long.parseLong(fields[2]));
                 operator.setRejectCount(Long.parseLong(fields[3]));
                 if (operator instanceof AdaptableMCMCOperator) {
-                    if (fields.length != 6) {
+                    if (fields.length < 6) {
                         throw new RuntimeException("Coercable operator missing parameter: " + fields[1]);
                     }
-                    ((AdaptableMCMCOperator)operator).setAdaptableParameter(parser.parseDouble(fields[4]));
+                    final AdaptableMCMCOperator adaptable = (AdaptableMCMCOperator) operator;
+                    final double savedParameter = parser.parseDouble(fields[4]);
+                    adaptable.setAdaptableParameter(savedParameter);
+                    if (fields.length > 6) {
+                        // absent from files written before the tuning value was saved. Take the adaptable parameter,
+                        // within a few units in the last place of the saved one, that gives exactly that tuning value
+                        final double rawParameter = parser.parseDouble(fields[6]);
+                        double up = savedParameter;
+                        double down = savedParameter;
+                        for (int step = 0; step < 16 && Double.doubleToLongBits(adaptable.getRawParameter()) !=
+                                Double.doubleToLongBits(rawParameter); step++) {
+                            up = Math.nextUp(up);
+                            adaptable.setAdaptableParameter(up);
+                            if (Double.doubleToLongBits(adaptable.getRawParameter()) !=
+                                    Double.doubleToLongBits(rawParameter)) {
+                                down = Math.nextDown(down);
+                                adaptable.setAdaptableParameter(down);
+                            }
+                        }
+                        if (Double.doubleToLongBits(adaptable.getRawParameter()) !=
+                                Double.doubleToLongBits(rawParameter)) {
+                            adaptable.setAdaptableParameter(savedParameter);
+                        }
+                    }
                     ((AdaptableMCMCOperator)operator).setAdaptationCount(Long.parseLong(fields[5]));
                 }
                 if (operator instanceof CheckpointableMCMCOperator) {
@@ -731,6 +764,9 @@ public class BeastCheckpointer implements StateLoaderSaver {
                             int nodeCount = Integer.parseInt(fields[0]);
                             double[] nodeHeights = new double[nodeCount];
                             String[] taxaNames = new String[(nodeCount + 1) / 2];
+                            // absent from files written before internal nodes' lines had a third field
+                            int[] parameterOrder = new int[nodeCount - taxaNames.length];
+                            boolean hasParameterOrder = parameterOrder.length > 0;
 
                             for (int i = 0; i < nodeCount; i++) {
                                 line = in.readLine();
@@ -738,6 +774,10 @@ public class BeastCheckpointer implements StateLoaderSaver {
                                 nodeHeights[i] = parser.parseDouble(fields[1]);
                                 if (i < taxaNames.length) {
                                     taxaNames[i] = fields[2];
+                                } else if (fields.length > 2) {
+                                    parameterOrder[i - taxaNames.length] = Integer.parseInt(fields[2]);
+                                } else {
+                                    hasParameterOrder = false;
                                 }
                             }
 
@@ -800,6 +840,10 @@ public class BeastCheckpointer implements StateLoaderSaver {
                                 ((TreeModel) model).adoptTraitData(parents, traitModels, traitValues, taxaNames);
                             }
                             ((TreeModel) model).endTreeEdit();
+                            if (hasParameterOrder) {
+                                // after endTreeEdit, which moves the root's height parameter object itself
+                                ((TreeModel) model).setInternalNodeParameterOrder(parameterOrder);
+                            }
 
                             expectedTreeModelNames.remove(model.getModelName());
 

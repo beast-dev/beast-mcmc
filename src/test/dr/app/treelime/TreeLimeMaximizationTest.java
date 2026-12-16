@@ -190,7 +190,9 @@ public class TreeLimeMaximizationTest extends TestCase {
         options.taxonSetsMono.put(clade, true);
         options.taxonSetsIncludeStem.put(clade, false);
         options.taxonSetsTreeModel.put(clade, options.getPartitionTreeModels().get(0));
-        String xml = TreeLimeHarness.generate(quiet(options));
+        // 163 to 204 iterations, by the BEAGLE build's rounding (fused multiply-add, expm1 transition matrices)
+        quiet(options).maximizationOptions.nIterations = 2000;
+        String xml = TreeLimeHarness.generate(options);
         assertTrue(between(xml, "<upgmaTree>", "</upgmaTree>").contains("<constraint>"));
 
         java.util.Set<String> pair = new java.util.HashSet<String>(java.util.Arrays.asList(

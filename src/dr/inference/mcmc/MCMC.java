@@ -32,6 +32,7 @@ import dr.inference.state.StateLoader;
 import dr.inference.loggers.LogColumn;
 import dr.inference.loggers.Loggable;
 import dr.inference.loggers.Logger;
+import dr.inference.loggers.ResumedLogWriter;
 import dr.inference.markovchain.MarkovChain;
 import dr.inference.markovchain.ChainProfile;
 import dr.inference.markovchain.MarkovChainListener;
@@ -142,63 +143,150 @@ public class MCMC implements Identifiable, Spawnable, Loggable {
      * This method actually initiates the MCMC analysis.
      */
     public void chain() {
+        start();
+        runSegment(Long.MAX_VALUE);
+        finish();
+    }
+
+    /**
+     * Prepares the chain to run: starts the loggers, loads any initial state and works out
+     * the adaptation delay and the state at which the chain will end. Call before runSegment.
+     */
+    public void start() {
+
+        ChainPreparer preparer = chainPreparer;
+        if (preparer != null) {
+            preparer.prepare(this);
+        }
 
         stopping = false;
         currentState = 0;
+        finalStateLogged = false;
 
         timer.start();
 
         if (loggers != null) {
-            for (Logger logger : loggers) {
-                logger.startLogging();
+            // a log file that is being appended to already has its header
+            ResumedLogWriter.setSuppressed(true);
+            try {
+                for (Logger logger : loggers) {
+                    logger.startLogging();
+                }
+            } finally {
+                ResumedLogWriter.setSuppressed(false);
             }
         }
 
-        if (!stopping) {
+        long loadedState = 0;
+        resumedState = -1;
 
-            long loadedState = 0;
+        if (Factory.INSTANCE != null) {
+            StateLoader initialStateLoader = Factory.INSTANCE.getInitialStateLoader();
+            if (initialStateLoader != null) {
+                double[] savedLnL = new double[1];
 
-            if (Factory.INSTANCE != null) {
-                StateLoader initialStateLoader = Factory.INSTANCE.getInitialStateLoader();
-                if (initialStateLoader != null) {
-                    double[] savedLnL = new double[1];
+                loadedState = initialStateLoader.loadState(mc, savedLnL);
 
-                    loadedState = initialStateLoader.loadState(mc, savedLnL);
+                mc.setCurrentLength(loadedState);
 
-                    mc.setCurrentLength(loadedState);
+                double lnL = mc.evaluate();
 
-                    double lnL = mc.evaluate();
+                initialStateLoader.checkLoadState(savedLnL[0], lnL);
 
-                    initialStateLoader.checkLoadState(savedLnL[0], lnL);
-                }
+                resumedState = loadedState;
+            }
+        }
+
+        mc.addMarkovChainListener(chainListener);
+
+        long chainLength = getChainLength();
+
+        //this also potentially gets the new adaptationDelay of a possibly increased chain length
+        final long adaptationDelay = getAdaptationDelay();
+
+        //assume that saved state has passed the adaptationDelay
+        //TODO: discuss whether we want to save the adaptationDelay or chainLength to file
+        if (adaptationDelay > loadedState) {
+            adaptationEndState = adaptationDelay;
+            endState = loadedState + (adaptationDelay - loadedState) + (chainLength - adaptationDelay);
+        } else {
+            adaptationEndState = -1;
+            endState = loadedState + chainLength;
+        }
+
+        fullEvaluationPending = true;
+    }
+
+    /**
+     * Runs the chain for up to the given number of states, stopping early at the end of the
+     * chain. The adaptation delay boundary is handled here: the operators are reset when it
+     * is crossed.
+     *
+     * @param maxStates the maximum number of states to run
+     * @return true if the chain has more states to run
+     */
+    public boolean runSegment(long maxStates) {
+
+        long remaining = Math.min(maxStates, endState - mc.getCurrentLength());
+
+        while (remaining > 0 && !stopping) {
+            long current = mc.getCurrentLength();
+            boolean inDelay = current < adaptationEndState;
+            long length = inDelay ? Math.min(remaining, adaptationEndState - current) : remaining;
+
+            mc.runChain(length, inDelay, !fullEvaluationPending);
+            fullEvaluationPending = false;
+
+            if (mc.isStopped() || mc.getCurrentLength() == current) {
+                // stopped by a request made directly to the Markov chain
+                stopping = true;
             }
 
-            mc.addMarkovChainListener(chainListener);
-
-            long chainLength = getChainLength();
-
-            //this also potentially gets the new adaptationDelay of a possibly increased chain length
-            final long adaptationDelay = getAdaptationDelay();
-
-            //assume that saved state has passed the adaptationDelay
-            //TODO: discuss whether we want to save the adaptationDelay or chainLength to file
-//            System.out.println("adaptationDelay = " + adaptationDelay + " vs. loadedState = " +loadedState);
-            if (adaptationDelay > loadedState) {
-                mc.runChain(adaptationDelay - loadedState, true);
-                chainLength -= adaptationDelay;
-
+            if (inDelay && mc.getCurrentLength() == adaptationEndState) {
                 for (int i = 0; i < schedule.getOperatorCount(); i++) {
                     schedule.getOperator(i).reset();
                 }
+                // the original single-run chain fully re-evaluated after the adaptation delay
+                fullEvaluationPending = true;
             }
 
-            mc.runChain(chainLength, false);
-
-            mc.terminateChain();
-
-            mc.removeMarkovChainListener(chainListener);
-
+            remaining -= mc.getCurrentLength() - current;
         }
+
+        return !stopping && mc.getCurrentLength() < endState;
+    }
+
+    /**
+     * Logs the state the chain ended on, which finish would otherwise do. When several chains
+     * are run together this lets them all log their last state before any of them reports.
+     * Call after the last runSegment, on the chain's thread.
+     */
+    public void logFinalState() {
+        if (!finalStateLogged) {
+            currentState = mc.getCurrentLength();
+            if (loggers != null) {
+                for (Logger logger : loggers) {
+                    logger.log(currentState);
+                }
+            }
+            finalStateLogged = true;
+        }
+    }
+
+    private boolean finalStateLogged = false;
+
+    // the saved state the chain was started from, until that state has been logged (or -1)
+    private long resumedState = -1;
+
+    /**
+     * Cleans up after the chain has finished (possibly early): closes the loggers and
+     * reports the operator analysis.
+     */
+    public void finish() {
+        mc.terminateChain();
+
+        mc.removeMarkovChainListener(chainListener);
+
         timer.stop();
     }
 
@@ -245,8 +333,20 @@ public class MCMC implements Identifiable, Spawnable, Loggable {
             currentState = state;
 
             if (loggers != null) {
-                for (Logger logger : loggers) {
-                    logger.log(state);
+                // a log file that is being appended to already has the state the chain is resumed from
+                final boolean resumed = (state == resumedState);
+                resumedState = -1;
+                if (resumed) {
+                    ResumedLogWriter.setSuppressed(true);
+                }
+                try {
+                    for (Logger logger : loggers) {
+                        logger.log(state);
+                    }
+                } finally {
+                    if (resumed) {
+                        ResumedLogWriter.setSuppressed(false);
+                    }
                 }
             }
         }
@@ -266,7 +366,9 @@ public class MCMC implements Identifiable, Spawnable, Loggable {
 
             if (loggers != null) {
                 for (Logger logger : loggers) {
-                    logger.log(currentState);
+                    if (!finalStateLogged) {
+                        logger.log(currentState);
+                    }
                     logger.stopLogging();
                 }
             }
@@ -395,9 +497,38 @@ public class MCMC implements Identifiable, Spawnable, Loggable {
         this.operatorAnalysisCSVFile = csvFile;
     }
 
+    public File getOperatorAnalysisFile() {
+        return operatorAnalysisFile;
+    }
+
+    public boolean isOperatorAnalysisCSVFile() {
+        return operatorAnalysisCSVFile;
+    }
+
     public String getId() {
         return id;
     }
+
+    /**
+     * Adjusts a chain once its model has been built, just before it starts (on the thread that
+     * will run it): for example, how its likelihood calculations are threaded.
+     */
+    public interface ChainPreparer {
+        void prepare(MCMC mcmc);
+    }
+
+    /**
+     * Sets the preparer applied to every chain as it starts (null for none).
+     */
+    public static void setChainPreparer(ChainPreparer preparer) {
+        chainPreparer = preparer;
+    }
+
+    public static ChainPreparer getChainPreparer() {
+        return chainPreparer;
+    }
+
+    private static volatile ChainPreparer chainPreparer = null;
 
     public void setId(String id) {
         this.id = id;
@@ -407,7 +538,10 @@ public class MCMC implements Identifiable, Spawnable, Loggable {
 
     //private FileLogger operatorLogger = null;
     protected final boolean isAdapting = true;
-    protected boolean stopping = false;
+    protected volatile boolean stopping = false;
+    private long endState;
+    private long adaptationEndState = -1;
+    private boolean fullEvaluationPending = true;
     protected boolean showOperatorAnalysis = Boolean.parseBoolean(System.getProperty(OperatorSchedule.SHOW_OPERATORS));
     protected File operatorAnalysisFile = null;
     protected boolean operatorAnalysisCSVFile = false;

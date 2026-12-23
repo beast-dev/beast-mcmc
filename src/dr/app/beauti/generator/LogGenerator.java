@@ -35,7 +35,7 @@ import dr.evolution.util.Taxa;
 import dr.evomodel.branchratemodel.BranchRateModel;
 import dr.evomodel.tree.DefaultTreeModel;
 import dr.evomodelxml.branchratemodel.*;
-import dr.evomodelxml.coalescent.GMRFSkyrideLikelihoodParser;
+import dr.evomodelxml.coalescent.skyride.GMRFSkyrideLikelihoodParser;
 import dr.evomodelxml.tree.*;
 import dr.inference.model.ParameterParser;
 import dr.inference.model.StatisticParser;
@@ -469,8 +469,13 @@ public class LogGenerator extends Generator {
             case FIXED_LOCAL_CLOCK:
                 tag = LocalClockModelParser.LOCAL_CLOCK_MODEL;
                 break;
+
             case AUTOCORRELATED:
                 tag = ACLikelihoodParser.AC_LIKELIHOOD;
+                break;
+
+            case MIXED_EFFECTS_CLOCK:
+                tag = ArbitraryBranchRatesParser.ARBITRARY_BRANCH_RATES;
                 break;
 
             default:

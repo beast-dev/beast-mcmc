@@ -27,6 +27,10 @@
 
 package dr.xml;
 
+import dr.inference.mcmc.ChainContext;
+import dr.inference.loggers.ResumedLogFile;
+import dr.inference.loggers.ResumedLogWriter;
+import dr.inference.state.Factory;
 import dr.inference.model.CompoundLikelihood;
 import dr.inference.model.Likelihood;
 import dr.inference.model.Model;
@@ -113,6 +117,21 @@ public class XMLParser {
         XMLObject xo = new XMLObject(null, null /*, objectStore*/);
         xo.setNativeObject(object);
         objectStore.put(name, xo);
+        // kept when the parser is reset
+        storedObjects.put(name, xo);
+    }
+
+    /**
+     * Forgets every object parsed so far, so the same document (or another) can be parsed again
+     * to build a separate set of objects with the same ids, as for each chain of a multi-chain
+     * run. The element parsers, the objects given to {@link #storeObject} and the citations
+     * are kept. Anything built by an earlier parse is not affected: it keeps its own objects.
+     */
+    public void reset() {
+        // a new map rather than clearing the old one, in case something built earlier holds it
+        objectStore = new LinkedHashMap<String, XMLObject>(storedObjects);
+        root = null;
+        concurrent = false;
     }
 
     /**
@@ -134,21 +153,20 @@ public class XMLParser {
             dr.xml.XMLParseException,
             javax.xml.parsers.ParserConfigurationException {
 
-        InputSource in = new InputSource(reader);
-        javax.xml.parsers.DocumentBuilderFactory documentBuilderFactory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        return parse(readDocument(reader), target);
+    }
 
-        javax.xml.parsers.DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
-        Document document = documentBuilder.parse(in);
+    /**
+     * Parses a document that has already been read, up to the first object of the target
+     * class, which is returned. Nothing is run. The document is not modified so it can be
+     * parsed again by another parser.
+     */
+    public Object parse(Document document, Class target) throws dr.xml.XMLParseException {
 
-        Element e = document.getDocumentElement();
-        if (e.getTagName().equals("beast")) {
+        Element e = getRootElement(document);
 
-            concurrent = false;
-            return convert(e, target, null, false, true);
-
-        } else {
-            throw new dr.xml.XMLParseException("Unknown root document element, " + e.getTagName());
-        }
+        concurrent = false;
+        return convert(e, target, null, false, true);
     }
 
     public Map<String, XMLObject> parse(Reader reader, boolean run)
@@ -157,38 +175,60 @@ public class XMLParser {
             dr.xml.XMLParseException,
             javax.xml.parsers.ParserConfigurationException {
 
+        return parse(readDocument(reader), run);
+    }
+
+    /**
+     * Parses a document that has already been read, running any runnable elements if run is
+     * true. The document is not modified so it can be parsed again by another parser.
+     */
+    public Map<String, XMLObject> parse(Document document, boolean run) throws dr.xml.XMLParseException {
+
+        Element e = getRootElement(document);
+
+        concurrent = false;
+        root = (XMLObject) convert(e, null, null, run, true);
+
+        return objectStore;
+    }
+
+    /**
+     * Reads an XML document.
+     */
+    public static Document readDocument(Reader reader)
+            throws java.io.IOException,
+            org.xml.sax.SAXException,
+            javax.xml.parsers.ParserConfigurationException {
+
         InputSource in = new InputSource(reader);
         javax.xml.parsers.DocumentBuilderFactory documentBuilderFactory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
 
         javax.xml.parsers.DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
         documentBuilder.setErrorHandler(new MyErrorHandler());
-        Document document = documentBuilder.parse(in);
+        return documentBuilder.parse(in);
+    }
 
+    private Element getRootElement(Document document) throws dr.xml.XMLParseException {
         Element e = document.getDocumentElement();
-        if (e.getTagName().equals("beast")) {
-            // If the 'version' is attribute is present then check it is not a more recent version...
-            if (e.hasAttribute(VERSION)) {
-                String xmlVersion = e.getAttribute(VERSION);
-                if (version != null && Version.Utils.isMoreRecent(xmlVersion, version.getVersion()) &&
-                        !Boolean.parseBoolean(System.getProperty("ignore.versions"))) {
-                    throw new XMLParseException("The version of BEAUti that generated this XML (" + xmlVersion + ") is more recent than \n" +
-                            "the version of BEAST running it (" + version.getVersion() + "). \n" +
-                            "This may be incompatible and cause unpredictable errors. \n" +
-                            "To override this behaviour use the `-ignore_versions` command line option." );
-                }
-            }
-
-            concurrent = false;
-            root = (XMLObject) convert(e, null, null, run, true);
-
-        } else {
+        if (!e.getTagName().equals("beast")) {
             throw new dr.xml.XMLParseException("Unknown root document element, " + e.getTagName());
         }
 
-        return objectStore;
+        // If the 'version' is attribute is present then check it is not a more recent version...
+        if (e.hasAttribute(VERSION)) {
+            String xmlVersion = e.getAttribute(VERSION);
+            if (version != null && Version.Utils.isMoreRecent(xmlVersion, version.getVersion()) &&
+                    !Boolean.parseBoolean(System.getProperty("ignore.versions"))) {
+                throw new XMLParseException("The version of BEAUti that generated this XML (" + xmlVersion + ") is more recent than \n" +
+                        "the version of BEAST running it (" + version.getVersion() + "). \n" +
+                        "This may be incompatible and cause unpredictable errors. \n" +
+                        "To override this behaviour use the `--ignore_versions` command line option." );
+            }
+        }
+        return e;
     }
 
-    private class MyErrorHandler extends DefaultHandler {
+    private static class MyErrorHandler extends DefaultHandler {
         public void warning(SAXParseException e) throws SAXException {
             System.out.println("Warning: ");
             printInfo(e);
@@ -489,6 +529,11 @@ public class XMLParser {
     public static PrintWriter getFilePrintWriter(XMLObject xo, String parserName, String attributeName) throws XMLParseException {
 
         if (xo.hasAttribute(attributeName)) {
+            ChainContext context = ChainContext.current();
+            if (context != null && !context.writesFiles()) {
+                return ChainContext.getDiscardWriter();
+            }
+
             File logFile = getLogFile(xo, attributeName);
 
             try {
@@ -502,11 +547,112 @@ public class XMLParser {
             }
 
         }
+
+        ChainContext context = ChainContext.current();
+        if (context != null && !context.writesScreen()) {
+            return ChainContext.getDiscardWriter();
+        }
         return new PrintWriter(System.out);
     }
 
     public static File getLogFile(XMLObject xo, String attributeName) throws XMLParseException {
-        final File logFile = getOutputFileHandle(xo, attributeName);
+        ChainContext context = ChainContext.current();
+        if (context != null && !context.writesFiles()) {
+            return ChainContext.getDiscardFile(xo.getStringAttribute(attributeName));
+        }
+
+        File logFile = getChainOutputFile(xo, attributeName);
+
+        final long resumeState = getResumeState();
+        if (resumeState >= 0) {
+            // a chain resumed from a saved state writes new files, named after the state it
+            // carries on from, and leaves the files it wrote before as they are
+            logFile = ResumedLogFile.renamed(logFile, resumeState);
+        }
+
+        checkOverwrite(xo, logFile);
+
+        return logFile;
+    }
+
+    /**
+     * Get the writer for a file that states are logged to every logEvery states (a log or a
+     * trees file). When the chain is resumed from a saved state and appending was asked for,
+     * the writer adds to the end of the existing file, which is first checked to end at the
+     * state the chain carries on from. Otherwise as getFilePrintWriter.
+     *
+     * @param xo         element
+     * @param parserName for error messages
+     * @param logEvery   how often states are logged to the file
+     */
+    public static PrintWriter getLogPrintWriter(XMLObject xo, String parserName, long logEvery) throws XMLParseException {
+
+        if (xo.hasAttribute(FileHelpers.FILE_NAME) && Boolean.getBoolean(LOG_APPEND)) {
+            ChainContext context = ChainContext.current();
+            if (context != null && !context.writesFiles()) {
+                return ChainContext.getDiscardWriter();
+            }
+
+            final long resumeState = getResumeState();
+            if (resumeState >= 0) {
+                final File logFile = getChainOutputFile(xo, FileHelpers.FILE_NAME);
+                try {
+                    if (!logFile.exists()) {
+                        java.util.logging.Logger.getLogger("dr.app.beast").info("The file " + logFile.getPath() +
+                                " does not exist to be appended to, so it is started from state " + resumeState);
+                        return FileHelpers.getPrintWriter(logFile);
+                    }
+                    if (FileHelpers.isZstdFileName(logFile)) {
+                        throw new XMLParseException("\nThe file " + logFile.getPath() + " is compressed and " +
+                                "cannot be appended to.\nResume without --append to write the new states to new files.");
+                    }
+                    final int removed = ResumedLogFile.prepareForAppend(logFile, resumeState, logEvery,
+                            Boolean.getBoolean(LOG_APPEND_FORCE));
+                    java.util.logging.Logger.getLogger("dr.app.beast").info("Appending to " + logFile.getPath() +
+                            " after state " + ResumedLogFile.expectedLastState(resumeState, logEvery) +
+                            (removed > 0 ? " (" + removed + " later state" + (removed > 1 ? "s" : "") + " removed)" : ""));
+                    return ResumedLogWriter.open(logFile);
+                } catch (IllegalStateException ise) {
+                    throw new XMLParseException("\n" + ise.getMessage());
+                } catch (IOException ioe) {
+                    throw new XMLParseException("File '" + logFile.getAbsolutePath() +
+                            "' can not be opened for " + parserName + " element: " + ioe.getMessage());
+                }
+            }
+        }
+
+        return getFilePrintWriter(xo, parserName);
+    }
+
+    /**
+     * @return the output file named by the attribute, with the suffix of the chain being built
+     */
+    private static File getChainOutputFile(XMLObject xo, String attributeName) throws XMLParseException {
+        File logFile = getOutputFileHandle(xo, attributeName);
+        ChainContext context = ChainContext.current();
+        if (context != null) {
+            // each chain of a multi-chain run writes its own files
+            logFile = context.addSuffix(logFile);
+        }
+        return logFile;
+    }
+
+    /**
+     * @return the state that the chain being built is resumed from, or -1 if it is not resumed
+     */
+    private static long getResumeState() throws XMLParseException {
+        if (Factory.INSTANCE == null) {
+            return -1;
+        }
+        final ChainContext context = ChainContext.current();
+        try {
+            return Factory.INSTANCE.getInitialStateNumber(context != null ? context.getFileSuffix() : "");
+        } catch (RuntimeException rte) {
+            throw new XMLParseException("\n" + rte.getMessage());
+        }
+    }
+
+    private static void checkOverwrite(XMLObject xo, File logFile) throws XMLParseException {
         boolean allowOverwrite = false;
 
         if (xo.hasAttribute(LoggerParser.ALLOW_OVERWRITE_LOG)) {
@@ -520,13 +666,15 @@ public class XMLParser {
 
         if (logFile.exists() && !allowOverwrite) {
             throw new XMLParseException("\nThe log file " + logFile.getAbsolutePath() + " already exists." +
-                    "\nTo allow it to be overwritten, use the '-overwrite' command line option when running" +
+                    "\nTo allow it to be overwritten, use the '--overwrite' command line option when running" +
                     "\nBEAST or select the option in the Run Options dialog box as appropriate.");
         }
-
-
-        return logFile;
     }
+
+    // system properties: append to the log files of a chain resumed from a saved state, and
+    // remove states logged after the saved state to do so
+    public static final String LOG_APPEND = "log.append";
+    public static final String LOG_APPEND_FORCE = "log.append.force";
 
     public Map<String, XMLObject> getObjectStore() {
         return objectStore;
@@ -632,7 +780,8 @@ public class XMLParser {
 
     //    private final Hashtable<String, XMLObject> store = new Hashtable<String, XMLObject>();
     private final Map<String, XMLObjectParser> parserStore = new TreeMap<String, XMLObjectParser>(new ParserComparator());
-    private final Map<String, XMLObject> objectStore = new LinkedHashMap<String, XMLObject>();
+    private Map<String, XMLObject> objectStore = new LinkedHashMap<String, XMLObject>();
+    private final Map<String, XMLObject> storedObjects = new LinkedHashMap<String, XMLObject>();
     private final Map<Pair<String, String>, List<Citation>> citationStore = new LinkedHashMap<Pair<String, String>, List<Citation>>();
     private boolean concurrent = false;
     private XMLObject root = null;

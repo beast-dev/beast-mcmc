@@ -606,7 +606,7 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
                 } catch (BeagleException e) {
                     if (beagle instanceof GeneralBeagleImpl) { // -java: it cannot do degree-2 operations either
                         throw new IllegalStateException("Degree-2 nodes at the epoch transition times need a " +
-                                "native BEAGLE CPU instance, not the Java implementation (-java)", e);
+                                "native BEAGLE CPU instance, not the Java implementation (--java)", e);
                     }
                     throw new IllegalStateException("BEAGLE " + BeagleInfo.getVersion() + " cannot grow buffers (" +
                             e.getMessage() + "); check the native BEAGLE libraries or run with -D" +
@@ -1309,7 +1309,9 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
 
             logL = Double.NEGATIVE_INFINITY;
 
-            if (firstRescaleAttempt && (delayRescalingUntilUnderflow || rescalingScheme == PartialsRescalingScheme.DELAYED)) {
+            // the dynamic scheme, delayed or not, may have used the factors of an earlier evaluation
+            if (firstRescaleAttempt && (delayRescalingUntilUnderflow || rescalingScheme == PartialsRescalingScheme.DYNAMIC ||
+                    rescalingScheme == PartialsRescalingScheme.DELAYED)) {
 
                 if (rescalingScheme == PartialsRescalingScheme.DYNAMIC || (rescalingCount == 0)) {
                     // show a message but only every 1000 rescales
@@ -1652,6 +1654,14 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
     }
 
     /**
+     * @return whether pre-order operations may name their parent's scale factors to divide by (beagle.h,
+     * beagleUpdatePrePartials_v5 and BEAGLE_FLAG_PREORDER_SCALE_READ)
+     */
+    public final boolean isPreOrderScaleReadSupported() {
+        return (instanceFlags & PREORDER_SCALE_READ) != 0;
+    }
+
+    /**
      * Whether gradient scale buffer slot (from getScaleBufferCount() on) still holds what
      * AbstractBeagleGradientDelegate.buildNegAncestorCumulativeScaleBuffer would build into it from source (a slot, or
      * Beagle.NONE for a reset) less individual (a node's individual scale buffer): true if it was last built from the
@@ -1786,13 +1796,16 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
     }
 
     public static void releaseAllBeagleInstances() throws Throwable {
-        for (Likelihood likelihood : dr.inference.model.Likelihood.FULL_LIKELIHOOD_SET) {
-            if (likelihood instanceof TreeDataLikelihood) {
-                releaseBeagleDataLikelihoodDelegate((TreeDataLikelihood) likelihood);
-            } else if (likelihood instanceof CompoundLikelihood) {
-                for (Likelihood likelihood2: ((CompoundLikelihood) likelihood).getLikelihoods()) {
-                    if (likelihood2 instanceof TreeDataLikelihood) {
-                        releaseBeagleDataLikelihoodDelegate((TreeDataLikelihood) likelihood2);
+        // every chain of a multi-chain run has its own registry
+        for (dr.inference.model.ModelRegistry registry : dr.inference.model.ModelRegistry.getAll()) {
+            for (Likelihood likelihood : registry.getFullLikelihoodSet()) {
+                if (likelihood instanceof TreeDataLikelihood) {
+                    releaseBeagleDataLikelihoodDelegate((TreeDataLikelihood) likelihood);
+                } else if (likelihood instanceof CompoundLikelihood) {
+                    for (Likelihood likelihood2: ((CompoundLikelihood) likelihood).getLikelihoods()) {
+                        if (likelihood2 instanceof TreeDataLikelihood) {
+                            releaseBeagleDataLikelihoodDelegate((TreeDataLikelihood) likelihood2);
+                        }
                     }
                 }
             }
@@ -2325,6 +2338,7 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
 
     private int threadCount = -1;
     private long instanceFlags;
+    private static final long PREORDER_SCALE_READ = 1L << 48; // BEAGLE_FLAG_PREORDER_SCALE_READ
 
     private boolean firstRescaleAttempt = false;
     private int rescalingMessageCount = 0;
@@ -2453,5 +2467,54 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
     @Override
     public int getTipCount() {
         return tipCount;
+    }
+
+    // **************************************************************
+    // Threading (used to share a chain's processor budget between its instances)
+    // **************************************************************
+
+    /**
+     * @return the number of unique site patterns computed by this instance
+     */
+    public int getInstancePatternCount() {
+        return patternCount;
+    }
+
+    /**
+     * @return the number of states of the data computed by this instance
+     */
+    public int getInstanceStateCount() {
+        return stateCount;
+    }
+
+    /**
+     * @return true if this instance runs on a CPU (rather than a GPU or other accelerator)
+     */
+    public boolean isCPUInstance() {
+        return (instanceFlags & BeagleFlag.PROCESSOR_CPU.getMask()) != 0;
+    }
+
+    /**
+     * @return the number of CPU threads this instance has been asked to use (-1 for BEAGLE's
+     * own choice, 0 or 1 for none)
+     */
+    public int getCPUThreadCount() {
+        return threadCount;
+    }
+
+    /**
+     * Changes the number of threads used by a CPU instance. This only has an effect if the
+     * instance was created with threading on.
+     *
+     * @return true if the thread count was changed
+     */
+    public boolean setCPUThreadCount(int threadCount) {
+        if (isCPUInstance() && IS_THREAD_COUNT_COMPATIBLE() &&
+                (instanceFlags & BeagleFlag.THREADING_CPP.getMask()) != 0 && threadCount > 0) {
+            beagle.setCPUThreadCount(threadCount);
+            this.threadCount = threadCount;
+            return true;
+        }
+        return false;
     }
 }

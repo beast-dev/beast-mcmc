@@ -49,7 +49,9 @@ public class ListedPairSwapOperatorParser extends AbstractXMLObjectParser {
 
         List<Parameter> parameters = new ArrayList<>();
         for (int i = 0; i < xo.getChildCount(); i++) {
-            parameters.add((Parameter) xo.getChild(i));
+            if (xo.getChild(i) instanceof Parameter) {
+                parameters.add((Parameter) xo.getChild(i));
+            }
         }
         int dim = parameters.get(0).getDimension();
         for (Parameter p : parameters) {
@@ -59,7 +61,9 @@ public class ListedPairSwapOperatorParser extends AbstractXMLObjectParser {
             }
         }
 
-        int[] pairs = xo.getIntegerArrayAttribute(PAIRS);
+        ListedPairSwapOperator.PairList pairList =
+                (ListedPairSwapOperator.PairList) xo.getChild(ListedPairSwapOperator.PairList.class);
+        int[] pairs = pairList != null ? pairList.getPairs() : xo.getIntegerArrayAttribute(PAIRS);
         if (pairs.length == 0 || pairs.length % 2 != 0) {
             throw new XMLParseException("'" + PAIRS + "' needs a non-empty, even number of indices");
         }
@@ -80,8 +84,8 @@ public class ListedPairSwapOperatorParser extends AbstractXMLObjectParser {
     }
 
     public String getParserDescription() {
-        return "Swaps the values at two indices drawn uniformly from a fixed list of one-based index pairs, " +
-                "in every parameter given";
+        return "Swaps the values at two indices drawn uniformly from a fixed list of one-based index pairs " +
+                "(an attribute, or a child such as relatedRatePairs), in every parameter given";
     }
 
     public Class getReturnType() {
@@ -94,7 +98,9 @@ public class ListedPairSwapOperatorParser extends AbstractXMLObjectParser {
 
     private final XMLSyntaxRule[] rules = {
             AttributeRule.newDoubleRule(MCMCOperator.WEIGHT),
-            AttributeRule.newIntegerArrayRule(PAIRS, false),
+            new XORRule(
+                    AttributeRule.newIntegerArrayRule(PAIRS, false),
+                    new ElementRule(ListedPairSwapOperator.PairList.class)),
             new ElementRule(Parameter.class, 1, Integer.MAX_VALUE),
     };
 }

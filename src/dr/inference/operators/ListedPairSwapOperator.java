@@ -43,6 +43,16 @@ public class ListedPairSwapOperator extends SimpleMCMCOperator {
     public static final String OPERATOR_NAME = "listedPairSwapOperator";
 
     /**
+     * A list of index pairs computed elsewhere (e.g. from earlier runs), in place of the XML attribute
+     */
+    public interface PairList {
+        /**
+         * @return one-based indices, pair p is (pairs[2p], pairs[2p + 1])
+         */
+        int[] getPairs();
+    }
+
+    /**
      * @param pairs zero-based indices, pair p is (pairs[2p], pairs[2p + 1])
      */
     public ListedPairSwapOperator(List<Parameter> parameters, int[] pairs, double weight) {

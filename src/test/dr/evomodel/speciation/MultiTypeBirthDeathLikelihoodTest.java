@@ -32,15 +32,24 @@ import dr.evolution.tree.FlexibleTree;
 import dr.evolution.tree.NodeRef;
 import dr.evolution.util.Units;
 import dr.evomodel.birthdeath.EfficientBirthDeathLikelihood;
+import dr.evomodel.speciation.MultiTypeBirthDeathLogger;
 import dr.evomodel.speciation.MultiTypeBirthDeathSerialSamplingModel;
 import dr.evomodel.birthdeath.EpisodicBirthDeathSamplingModel;
 import dr.evomodel.speciation.SpeciationLikelihood;
 import dr.evomodel.tree.DefaultTreeModel;
+import dr.inference.loggers.LogColumn;
+import dr.inference.loggers.NumberColumn;
 import dr.inference.model.Likelihood;
 import dr.inference.model.Parameter;
+import dr.math.MathUtils;
 import junit.framework.Test;
 import junit.framework.TestCase;
 import junit.framework.TestSuite;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * @author Marc A. Suchard
@@ -162,6 +171,115 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
         System.out.println("Two-type sanity check logL = " + logL);
 
         assertTrue("log-likelihood should be finite", !Double.isInfinite(logL) && !Double.isNaN(logL));
+    }
+
+    private static Map<String, NumberColumn> columnsByName(MultiTypeBirthDeathLogger logger) {
+        Map<String, NumberColumn> map = new LinkedHashMap<String, NumberColumn>();
+        for (LogColumn column : logger.getColumns()) {
+            String label = column.getLabel();
+            map.put(label.substring(label.indexOf('.') + 1), (NumberColumn) column);
+        }
+        return map;
+    }
+
+    private static final String[][] COUNT_PAIRS = {
+            {"migrations.A.to.B", "migrations.A.to.B.sampled"},
+            {"migrations.B.to.A", "migrations.B.to.A.sampled"},
+            {"cladogeneticBirths.A.to.B", "transmissions.A.to.B.atNodes"},
+            {"cladogeneticBirths.B.to.A", "transmissions.B.to.A.atNodes"},
+    };
+
+    /**
+     * Averages sampled type histories over many draws at fixed rates and checks each against the analytic expected
+     * event count, which is computed by a separate code path.  Returns the sampled means.
+     */
+    private double[] sampledHistoryMeans(String[] tipTypes, int replicates) throws Exception {
+
+        DefaultTreeModel tree = makeTree(new String[]{"1", "2", "3"}, tipTypes);
+
+        Parameter birthRate = new Parameter.Default(new double[]{1.2, 1.0});
+        Parameter birthRateAmongTypes = new Parameter.Default(new double[]{0.1, 0.1});
+        Parameter migrationRate = new Parameter.Default(new double[]{0.3, 0.3});
+        Parameter deathRate = new Parameter.Default(new double[]{0.3, 0.3});
+        Parameter samplingRate = new Parameter.Default(new double[]{0.2, 0.2});
+        Parameter treatment = new Parameter.Default(new double[]{1.0, 1.0});
+        Parameter samplingProb = new Parameter.Default(new double[]{0.2, 0.2});
+        Parameter originParam = new Parameter.Default(4.0);
+
+        MultiTypeBirthDeathSerialSamplingModel mtModel = new MultiTypeBirthDeathSerialSamplingModel(
+                "mtbdHistory", new String[]{"A", "B"}, "state", birthRate, deathRate, samplingRate,
+                birthRateAmongTypes, migrationRate, treatment, samplingProb, null, null, null, 0.0, originParam, true,
+                new double[]{0.0}, 0.0, 0.0, 0, 0, Units.Type.YEARS);
+
+        List<Likelihood> likelihoods = Collections.<Likelihood>singletonList(
+                new SpeciationLikelihood(tree, mtModel, "mtHistory"));
+
+        Map<String, NumberColumn> sampled =
+                columnsByName(new MultiTypeBirthDeathLogger("history", likelihoods, true));
+        Map<String, NumberColumn> analytic =
+                columnsByName(new MultiTypeBirthDeathLogger("counts", likelihoods, false));
+
+        double[][] draws = new double[COUNT_PAIRS.length][replicates];
+        for (int rep = 0; rep < replicates; ++rep) {
+            // Touching a parameter invalidates the cached history, so each replicate is an independent draw at
+            // unchanged rates.
+            birthRate.setParameterValue(0, birthRate.getParameterValue(0));
+            for (int k = 0; k < COUNT_PAIRS.length; ++k) {
+                draws[k][rep] = sampled.get(COUNT_PAIRS[k][0]).getDoubleValue();
+            }
+        }
+
+        double[] means = new double[COUNT_PAIRS.length];
+        for (int k = 0; k < COUNT_PAIRS.length; ++k) {
+            double expected = analytic.get(COUNT_PAIRS[k][1]).getDoubleValue();
+
+            double mean = 0.0;
+            for (double value : draws[k]) mean += value;
+            mean /= replicates;
+            means[k] = mean;
+
+            double variance = 0.0;
+            for (double value : draws[k]) variance += (value - mean) * (value - mean);
+            variance /= (replicates - 1);
+            double standardError = Math.sqrt(variance / replicates);
+
+            System.out.println("  " + COUNT_PAIRS[k][0] + ": sampled mean = " + mean + " +/- " + standardError
+                    + ", expected = " + expected);
+
+            if (expected > 0.0) {
+                assertTrue(COUNT_PAIRS[k][0] + " should vary across draws", variance > 0.0);
+            }
+            assertEquals(COUNT_PAIRS[k][0] + " should converge to " + COUNT_PAIRS[k][1],
+                    expected, mean, 4.0 * standardError + 1e-9);
+        }
+        return means;
+    }
+
+    /**
+     * The sampled type histories and the analytic expected event counts are two independent readings of the same
+     * posterior, so averaging the former over many draws at fixed rates must converge to the latter.
+     * <p/>
+     * Agreement alone would not rule out both code paths ignoring the data, so the two tip configurations also have
+     * to disagree with each other: the same rates on tips A, B, A and on tips A, A, A must give materially different
+     * counts.  A sampler drawing from the process prior would return the same answer for both.
+     */
+    public void testSampledHistoryMatchesExpectedCounts() throws Exception {
+
+        final int replicates = 20000;
+        MathUtils.setSeed(42);
+
+        System.out.println("Tips A, B, A:");
+        double[] mixed = sampledHistoryMeans(new String[]{"A", "B", "A"}, replicates);
+
+        System.out.println("Tips A, A, A:");
+        double[] uniform = sampledHistoryMeans(new String[]{"A", "A", "A"}, replicates);
+
+        for (int k = 0; k < 2; ++k) {
+            System.out.println("  " + COUNT_PAIRS[k][0] + ": A,B,A = " + mixed[k] + " vs A,A,A = " + uniform[k]);
+            // The Monte Carlo standard error above is around 0.007, so 0.05 is well clear of sampling noise.
+            assertTrue(COUNT_PAIRS[k][0] + " must depend on the observed tip types",
+                    Math.abs(mixed[k] - uniform[k]) > 0.05);
+        }
     }
 
     public static Test suite() {

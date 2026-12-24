@@ -737,7 +737,7 @@ public class MultiTypeBirthDeathLikelihood {
         if (hasOrigin()) {
             if (originAge < rootAge) return Double.NEGATIVE_INFINITY;
             if (stemTop == null) stemTop = new double[typeCount];
-            propagate(rootNode, rootAge, originAge, atRoot, stemTop, false);
+            propagate(rootNode, rootAge, originAge, atRoot, stemTop, true);
             stemOriginAge = originAge;
             for (int i = 0; i < typeCount; i++) sum += rootPrior[i] * stemTop[i];
         } else {
@@ -886,7 +886,7 @@ public class MultiTypeBirthDeathLikelihood {
     private double[] propagateToParent(int node, int child, double[] lifted) {
         double[] below = density[this.child[node][child]];
         propagate(this.child[node][child],
-                childAge[node][child], age[node], below, lifted, false);
+                childAge[node][child], age[node], below, lifted, true);
         return lifted;
     }
 
@@ -914,7 +914,7 @@ public class MultiTypeBirthDeathLikelihood {
     private double[] recordUpper;
     private double[] recordInput;
     private double[] recordLifted;
-    private boolean recording;
+    private boolean recording = true;
 
     private void allocateRecord(int nodeCount) {
         recordLower = new double[nodeCount];
@@ -1343,13 +1343,7 @@ public class MultiTypeBirthDeathLikelihood {
 
     private void reversePass(Tree tree, int[] tipTypes) {
         extinctionSourcesAbsorbed = false;
-        recording = true;
-        double logL;
-        try {
-            logL = calculateLogLikelihood(tree, tipTypes);
-        } finally {
-            recording = false;
-        }
+        double logL = calculateLogLikelihood(tree, tipTypes);
         if (Double.isNaN(logL) || Double.isInfinite(logL)) {
             throw new ArithmeticException("log likelihood is not finite");
         }

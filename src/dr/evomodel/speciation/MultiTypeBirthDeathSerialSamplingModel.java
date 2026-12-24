@@ -256,8 +256,8 @@ public class MultiTypeBirthDeathSerialSamplingModel extends SpeciationModel impl
                             + "-beagle_GPU or -beagle_order runs them through BEAGLE");
                 }
             } catch (LinkageError e) {
-                Logger.getLogger("dr.evomodel").info("  MTBD likelihood and gradients through BEAGLE are not "
-                        + "available (" + e.getMessage() + "), so using Java");
+                BeagleMultiTypeBirthDeathLikelihood.refuse("the native library could not be loaded: "
+                        + e.getMessage(), false);
             }
             beagleRefused = true;
         }

@@ -202,23 +202,35 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
             return new BeagleMultiTypeBirthDeathLikelihood(((BeagleMultiTypeBirthDeathLikelihood) first).owner);
         }
         if (typeCount < 2) {
-            logOnce("  MTBD likelihood and gradients through BEAGLE are not available (the native MTBD engine needs "
-                    + "at least two types), so using Java");
-            return null;
+            // A property of the model, not of the installation: asking for BEAGLE cannot make a
+            // one-type analysis use it, so this stays a warning even when BEAGLE was requested.
+            return refuse("the native MTBD engine needs at least two types", true);
         }
         if (!BeagleFunctionality.IS_MTBD_SUPPORTED()) {
-            logOnce("  MTBD likelihood and gradients through BEAGLE need native BEAGLE 4.2.0 or later; found "
-                    + BeagleInfo.getVersion() + ", so using Java");
-            return null;
+            return refuse("it needs native BEAGLE 4.2.0 or later, and found " + BeagleInfo.getVersion(), false);
         }
         BeagleMultiTypeBirthDeathLikelihood candidate =
                 new BeagleMultiTypeBirthDeathLikelihood(typeCount, epochCount, cladogenetic);
         String reason = candidate.selectResource();
-        if (reason != null) {
-            logOnce("  MTBD likelihood and gradients through BEAGLE are not available (" + reason + "), so using Java");
-            return null;
-        }
+        if (reason != null) return refuse(reason, false);
         return candidate;
+    }
+
+    /**
+     * Reports that the native engine cannot be used. Falling back to Java quietly is a trap: the
+     * run still produces correct numbers, so the only clue is that it is no faster than Java, and
+     * that is easy to miss. When BEAGLE was explicitly requested this therefore stops the run,
+     * unless the obstacle is the model itself rather than the installation.
+     */
+    static BeagleMultiTypeBirthDeathLikelihood refuse(String reason, boolean modelLimitation) {
+        String what = "MTBD likelihood and gradients through BEAGLE are not available (" + reason + ")";
+        if (resourceAsked() && !modelLimitation) {
+            throw new RuntimeException(what + ". BEAGLE was requested on the command line (-beagle_CPU, "
+                    + "-beagle_GPU, -beagle_cuda or -beagle_opencl). Run with --java to use the Java "
+                    + "implementation instead, which gives the same answer.");
+        }
+        logOnce("  " + what + ", so using Java");
+        return null;
     }
 
     static boolean resourceAsked() {
@@ -365,7 +377,7 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
     }
 
     private static void logOnce(String line) {
-        if (LOGGED.add(line)) LOGGER.info(line);
+        if (LOGGED.add(line)) LOGGER.warning(line);
     }
 
     private static void finalizeQuietly(BeagleMtbd instance) {

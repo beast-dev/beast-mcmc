@@ -127,6 +127,16 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
     private double[] residentPrior;
 
     private boolean storePending;
+    private boolean opsFiltered;
+    private int[] segmentNodeRows;
+    private byte[] recordActive;
+    // Whether this slot's rows can be trusted to match the current half[] configuration. The
+    // gradient paths switch every node at once and rebuild every row, so a pass that aborts
+    // part-way leaves spare rows that the engine still marks valid from an older state, and a
+    // later partial pass would reuse those stale densities. Rows dropped wholesale by a
+    // flow-table rebuild are a separate matter, caught by comparing recordGeneration.
+    private boolean rowsValid;
+    private long recordGeneration = -1;
     private boolean[] switched;
     private int[] switchedList, storedNodeRows;
     private int switchedCount;
@@ -153,6 +163,12 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
     private int[] storedRecordTips;
     private double[] storedRecordChangeTimes;
     private boolean[] storedRecordRho;
+    // Rolled back with the bundle above: each describes the operation list in storedRecordInts,
+    // and a list paired with another pass's metadata is silently wrong rather than loud.
+    private boolean storedOpsFiltered;
+    private byte[] storedRecordActive;
+    private long storedRecordGeneration;
+    private boolean storedRowsValid;
     private Model listenedTree;
     private final ModelListener treeListener = new ModelListener() {
         @Override
@@ -616,14 +632,30 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         for (int node = 0; node < n; node++) switchNode(node);
     }
 
+    /**
+     * Moves to the spare row only the nodes this pass will write. switchNode keeps the old row
+     * for restoreState, and a node that is not written keeps both its row and its density, which
+     * is what makes a partial operation list worth sending.
+     */
+    private void switchWritten() {
+        if (!opsFiltered) {
+            switchAll();
+            return;
+        }
+        int count = recordInts[OPERATIONS];
+        for (int k = 0; k < count; k++) switchNode(recordInts[HEADER + k * OP_INTS]);
+    }
+
     private void clearSwitched() {
         for (int k = 0; k < switchedCount; k++) switched[switchedList[k]] = false;
         switchedCount = 0;
     }
 
     private void markResident(Tree tree, int[] tipTypes) {
-        Arrays.fill(nodeRows, Beagle.NONE);
-        Arrays.fill(kindOf, (byte) -1);
+        if (!opsFiltered) {
+            Arrays.fill(nodeRows, Beagle.NONE);
+            Arrays.fill(kindOf, (byte) -1);
+        }
         int count = recordInts[OPERATIONS];
         for (int k = 0; k < count; k++) {
             int at = HEADER + k * OP_INTS;
@@ -664,7 +696,7 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         member.tipMasks[node] = mask;
     }
 
-    private void records(Tree tree, int[] tipTypes) {
+    private void records(Tree tree, int[] tipTypes, boolean full) {
         if (tree != listenedTree) {
             if (listenedTree != null) listenedTree.removeModelListener(treeListener);
             listenedTree = null;
@@ -682,19 +714,40 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         if (!recordsDirty && listenedTree != null && recordInts != null && recordTree == tree
                 && recordTips == tipTypes && recordAges[ORIGIN_AGE] == getOriginAge()
                 && recordInts[TOP_TERM] == topTerm() && recordAges[OFFSET] == getOffset()
-                && Arrays.equals(recordChangeTimes, changeTimes) && Arrays.equals(recordRho, rho)) {
+                && Arrays.equals(recordChangeTimes, changeTimes) && Arrays.equals(recordRho, rho)
+                && !(full && opsFiltered)) {
             return;
         }
 
         traverse(tree, tipTypes);
-        int count = operationCount;
         double rootAge = getRootAge();
         double tolerance = heightTolerance(rootAge);
+        // Send only the nodes whose density has to be recomputed. The engine keeps one density
+        // row per node between calls, and updateMtbdPartialsIncremental rebuilds the tree's log
+        // scale sum from the row map rather than from this pass's operations, so a node left out
+        // still contributes the value it already holds. The root always goes in: the engine
+        // requires its row to appear in the map, and the tree-level result reads it.
+        boolean filtered = !full && !isAllDirty() && rowsValid && recordGeneration == owner.generation;
+        int rootNode = getRootNodeNumber();
+        int count = 0;
+        for (int k = 0; k < operationCount; k++) {
+            int node = postorder[k];
+            if (!filtered || nodeDirty[node] || node == rootNode) count++;
+        }
+        opsFiltered = filtered;
+        // Which node numbers the post-order actually visits. A sampled ancestor's tip drops out
+        // of it, so its row is never computed and must be marked absent in the row map rather
+        // than pointed at an uninitialised row.
+        byte[] active = new byte[tree.getNodeCount()];
+        for (int k = 0; k < operationCount; k++) active[postorder[k]] = 1;
+        recordActive = active;
         int[] ints = new int[HEADER + count * OP_INTS];
         double[] ages = new double[HEADER + count * OP_AGES];
-        for (int k = 0; k < count; k++) {
+        int slot = 0;
+        for (int k = 0; k < operationCount; k++) {
             int node = postorder[k];
-            int at = HEADER + k * OP_INTS;
+            if (filtered && !nodeDirty[node] && node != rootNode) continue;
+            int at = HEADER + slot * OP_INTS;
             int code = type[node];
             int beagleKind = nodeKind(kind[node], age[node], code, tolerance);
             if (beagleKind == BeagleMtbd.NODE_BIRTH && childCount[node] != 2) {
@@ -714,10 +767,11 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
             ints[at + 4] = epoch[node];
             ints[at + 5] = childCount[node] > 0 ? child[node][0] : Beagle.NONE;
             ints[at + 6] = childCount[node] > 1 ? child[node][1] : Beagle.NONE;
-            int a = HEADER + k * OP_AGES;
+            int a = HEADER + slot * OP_AGES;
             ages[a] = age[node];
             if (childCount[node] > 0) ages[a + 1] = childAge[node][0];
             if (childCount[node] > 1) ages[a + 2] = childAge[node][1];
+            slot++;
         }
         ints[OPERATIONS] = count;
         ints[LEAVES] = getLeafCount();
@@ -729,6 +783,7 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         ages[ORIGIN_AGE] = getOriginAge();
         ages[OFFSET] = getOffset();
         ages[TOLERANCE] = tolerance;
+        recordGeneration = owner.generation;
         recordInts = ints;
         recordAges = ages;
         scanGaps(tree, tolerance);
@@ -810,6 +865,12 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         writeTree(tree, treeAges, 0, rowOf(recordInts[ROOT_NODE]), originAge > 0.0 ? stemRow : Beagle.NONE,
                 recordInts[TOP_TERM], 4 * epochCount + 1 + slotIndex, recordInts[LEAVES],
                 recordInts[SAMPLED_ANCESTORS], 0, count, n, recordAges[ROOT_AGE], originAge);
+        int[] rows = new int[n];
+        byte[] active = recordActive;
+        for (int node = 0; node < n; node++) {
+            rows[node] = active != null && node < active.length && active[node] != 0 ? rowOf(node) : -1;
+        }
+        segmentNodeRows = rows;
         segmentOps = ops;
         segmentOpAges = opAges;
         segmentTree = tree;
@@ -875,7 +936,10 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
 
     @Override
     double[] calculateGradient(Tree tree, int[] tipTypes) {
-        records(tree, tipTypes);
+        // Cleared first, not after the switch: everything below can abort, and a half-done
+        // wholesale switch leaves rows that no later partial pass may trust.
+        rowsValid = false;
+        records(tree, tipTypes, true);
         if (!feasible()) throw new ArithmeticException("log likelihood is not finite");
         BeagleMultiTypeBirthDeathLikelihood[] members = {this};
         double[][] gradients;
@@ -944,7 +1008,10 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
 
     private double[][] runGroup(BeagleMultiTypeBirthDeathLikelihood[] members, Tree[] trees, int[][] tips) {
         int size = members.length;
-        for (int k = 0; k < size; k++) members[k].records(trees[k], tips[k]);
+        for (int k = 0; k < size; k++) {
+            members[k].rowsValid = false;
+            members[k].records(trees[k], tips[k], true);
+        }
         boolean sweeps = groups(members).length > 0;
         for (int k = 0; k < size; k++) {
             if (!members[k].feasible()) throw new ArithmeticException("log likelihood is not finite");
@@ -1008,24 +1075,47 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
     }
 
     private double nativeLogLikelihood(Tree tree, int[] tipTypes) {
-        records(tree, tipTypes);
+        records(tree, tipTypes, false);
         if (!feasible()) return Double.NEGATIVE_INFINITY;
         synchronized (owner) {
             claimSlot(tree.getNodeCount());
-            if (storePending) switchAll();
+            if (storePending) switchWritten();
             segment();
             if (!owner.prepare(getRateTable(), getTreatment(), owner.slotEnd, recordInts[OPERATIONS],
                     owner.slotCount)) {
                 return Double.NEGATIVE_INFINITY;
             }
-            double logL = owner.forward(new BeagleMultiTypeBirthDeathLikelihood[]{this})[0];
+            if (opsFiltered && recordGeneration != owner.generation) {
+                // Rebuilding the flow table drops every density the engine was holding, so the
+                // nodes this pass meant to reuse are gone. Build the list again, in full.
+                recordsDirty = true;
+                records(tree, tipTypes, true);
+                if (storePending) switchWritten();
+                segment();
+                if (!owner.prepare(getRateTable(), getTreatment(), owner.slotEnd, recordInts[OPERATIONS],
+                        owner.slotCount)) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+            }
+            // Always the incremental call, even when the list is full: only updateMtbdOperation
+            // marks a row as holding a computed density, and a later partial pass needs every
+            // untouched row to carry that mark.
+            double logL = owner.forward(new BeagleMultiTypeBirthDeathLikelihood[]{this}, true)[0];
+            rowsValid = true;
             markResident(tree, tipTypes);
             keepLogLikelihood(logL);
+            // Every dirty node has now been recomputed natively. The early returns above leave the
+            // invalidation standing on purpose: they compute nothing.
+            densitiesRefreshed();
             return logL;
         }
     }
 
     private double[] forward(BeagleMultiTypeBirthDeathLikelihood[] members) {
+        return forward(members, false);
+    }
+
+    private double[] forward(BeagleMultiTypeBirthDeathLikelihood[] members, boolean incremental) {
         int count = members.length;
         BeagleMultiTypeBirthDeathLikelihood lead = members[0];
         boolean forest = count > 1;
@@ -1043,6 +1133,27 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
                 }
             }
             forwardMembers = null;
+            if (incremental) {
+                int[] nodeRows;
+                if (count == 1) {
+                    nodeRows = lead.segmentNodeRows;
+                } else {
+                    int rows = 0;
+                    for (BeagleMultiTypeBirthDeathLikelihood member : members) rows += member.n;
+                    nodeRows = new int[rows];
+                    int at = 0;
+                    for (BeagleMultiTypeBirthDeathLikelihood member : members) {
+                        System.arraycopy(member.segmentNodeRows, 0, nodeRows, at, member.n);
+                        at += member.n;
+                    }
+                }
+                double[] incrementalLogL = new double[count];
+                beagle.updateMtbdPartialsIncremental(ops, operations, opAges, trees, count, treeAges, nodeRows,
+                        rateBuffers, incrementalLogL);
+                // Deliberately not cached as a forward pass: the incremental call leaves no state
+                // for a reverse sweep, so a later gradient has to run the full pass itself.
+                return incrementalLogL;
+            }
             beagle.updateMtbdPartials(ops, operations, opAges, rateBuffers);
             double[] logL = new double[count];
             beagle.accumulateMtbdPartials(ops, operations, trees, count, treeAges, rateBuffers, logL);
@@ -1294,6 +1405,10 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
         storedRecordTips = recordTips;
         storedRecordChangeTimes = recordChangeTimes;
         storedRecordRho = recordRho;
+        storedOpsFiltered = opsFiltered;
+        storedRecordActive = recordActive;
+        storedRecordGeneration = recordGeneration;
+        storedRowsValid = rowsValid;
         treeChangedSinceStore = false;
         synchronized (owner) {
             if (switched != null) clearSwitched();
@@ -1321,6 +1436,10 @@ final class BeagleMultiTypeBirthDeathLikelihood extends MultiTypeBirthDeathLikel
             recordTips = storedRecordTips;
             recordChangeTimes = storedRecordChangeTimes;
             recordRho = storedRecordRho;
+            opsFiltered = storedOpsFiltered;
+            recordActive = storedRecordActive;
+            recordGeneration = storedRecordGeneration;
+            rowsValid = storedRowsValid;
             recordsDirty = storedRecordInts == null;
         }
         treeChangedSinceStore = false;

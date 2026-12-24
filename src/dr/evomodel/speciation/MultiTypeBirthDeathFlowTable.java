@@ -2664,7 +2664,27 @@ public final class MultiTypeBirthDeathFlowTable {
                 double weight = w[s][k];
                 if (weight == 0.0) continue;
                 double[] mat = tab[k][cell + s];
-                for (int i = 0; i < d; i++) {
+                // Four rows at a time, sharing each in[l] load. Every row still accumulates its
+                // own dot product over ascending l, so the result is bit-for-bit what the plain
+                // loop below produces; what changes is that the four chains are independent, so
+                // they are not serialised on one FMA latency.
+                int rows = d & ~3;
+                for (int i = 0; i < rows; i += 4) {
+                    int r0 = i * d, r1 = r0 + d, r2 = r1 + d, r3 = r2 + d;
+                    double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+                    for (int l = 0; l < d; l++) {
+                        double x = in[l];
+                        a0 += mat[r0 + l] * x;
+                        a1 += mat[r1 + l] * x;
+                        a2 += mat[r2 + l] * x;
+                        a3 += mat[r3 + l] * x;
+                    }
+                    out[i] += weight * a0;
+                    out[i + 1] += weight * a1;
+                    out[i + 2] += weight * a2;
+                    out[i + 3] += weight * a3;
+                }
+                for (int i = rows; i < d; i++) {
                     int row = i * d;
                     double sum = 0.0;
                     for (int l = 0; l < d; l++) sum += mat[row + l] * in[l];

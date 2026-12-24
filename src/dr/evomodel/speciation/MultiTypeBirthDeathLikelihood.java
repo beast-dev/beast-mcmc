@@ -151,6 +151,7 @@ public class MultiTypeBirthDeathLikelihood {
     }
 
     private void resetPassState() {
+        allDirty = true;
         if (mark != null) Arrays.fill(mark, false);
         if (recordLower != null) Arrays.fill(recordLower, Double.NaN);
     }
@@ -207,6 +208,14 @@ public class MultiTypeBirthDeathLikelihood {
     }
 
     int operationCount;
+    private boolean[] nodeDirty;
+    private int[] lastVisited;
+    private int visitPass;
+    private boolean allDirty = true;
+    // The tolerance the stored densities were actually built with. Comparing against this
+    // rather than against heightTolerance keeps the guard symmetric: restoreState rolls that
+    // field back for a rejected move, but it does not roll the densities back.
+    private double densityTolerance = Double.NaN;
     int[] postorder;
     int[] kind;
     int[] epoch;
@@ -233,12 +242,20 @@ public class MultiTypeBirthDeathLikelihood {
         leafCount = tree.getExternalNodeCount();
         ordered = true;
         rootAge = tree.getNodeHeight(tree.getRoot()) + offset;
-        heightTolerance = heightTolerance(rootAge);
+        double tolerance = heightTolerance(rootAge);
+        if (tolerance != densityTolerance) allDirty = true;
+        heightTolerance = tolerance;
+        visitPass++;
 
         visit(tree, tree.getRoot(), tipTypes);
     }
 
     private void allocateOperations(int nodeCount) {
+        allDirty = true;
+        nodeDirty = new boolean[nodeCount];
+        lastVisited = new int[nodeCount];
+        Arrays.fill(lastVisited, -1);
+        visitPass = 0;
         postorder = new int[nodeCount];
         kind = new int[nodeCount];
         epoch = new int[nodeCount];
@@ -262,15 +279,27 @@ public class MultiTypeBirthDeathLikelihood {
         }
     }
 
-    private void visit(Tree tree, NodeRef node, int[] tipTypes) {
+    /**
+     * Collects the post-order operations, and reports whether this node's density has to be
+     * recomputed. A node is clean when its own geometry is bit-for-bit what it was on the last
+     * pass and every child below it was clean, so its stored density still stands. The whole
+     * operation list is still built, because the gradient sweep walks it in reverse.
+     */
+    private boolean visit(Tree tree, NodeRef node, int[] tipTypes) {
         double height = tree.getNodeHeight(node);
         double age = height + offset;
         int epoch = rateTable.getEpochIndex(age);
 
         if (tree.isExternal(node)) {
             int number = node.getNumber();
+            boolean dirty = allDirty || lastVisited[number] != visitPass - 1
+                    || kind[number] != TIP || this.age[number] != age
+                    || this.epoch[number] != epoch || type[number] != tipTypes[number]
+                    || childCount[number] != 0;
+            lastVisited[number] = visitPass;
             append(number, TIP, age, epoch, tipTypes[number], 0);
-            return;
+            nodeDirty[number] = dirty;
+            return dirty;
         }
 
         NodeRef ancestor = findSampledAncestorChild(tree, node, height, heightTolerance);
@@ -278,29 +307,50 @@ public class MultiTypeBirthDeathLikelihood {
         if (ancestor != null) {
             NodeRef continuing = null;
             for (int c = 0; c < tree.getChildCount(node); c++) {
-                NodeRef child = tree.getChild(node, c);
-                if (child.getNumber() != ancestor.getNumber()) continuing = child;
+                NodeRef kid = tree.getChild(node, c);
+                if (kid.getNumber() != ancestor.getNumber()) continuing = kid;
             }
-            visit(tree, continuing, tipTypes);
+            boolean below = visit(tree, continuing, tipTypes);
             sampledAncestorCount++;
             int number = node.getNumber();
+            double continuingAge = tree.getNodeHeight(continuing) + offset;
+            boolean dirty = below || allDirty || lastVisited[number] != visitPass - 1
+                    || kind[number] != SAMPLED_ANCESTOR
+                    || this.age[number] != age || this.epoch[number] != epoch
+                    || type[number] != tipTypes[ancestor.getNumber()] || childCount[number] != 1
+                    || child[number][0] != continuing.getNumber()
+                    || childAge[number][0] != continuingAge;
+            lastVisited[number] = visitPass;
             append(number, SAMPLED_ANCESTOR, age, epoch, tipTypes[ancestor.getNumber()], 1);
             child[number][0] = continuing.getNumber();
-            childAge[number][0] = tree.getNodeHeight(continuing) + offset;
+            childAge[number][0] = continuingAge;
+            nodeDirty[number] = dirty;
             ordered &= isOrdered(number);
-            return;
+            return dirty;
         }
 
         int children = tree.getChildCount(node);
-        for (int c = 0; c < children; c++) visit(tree, tree.getChild(node, c), tipTypes);
+        boolean below = false;
+        for (int c = 0; c < children; c++) below |= visit(tree, tree.getChild(node, c), tipTypes);
         int number = node.getNumber();
+        boolean dirty = below || allDirty || lastVisited[number] != visitPass - 1
+                || kind[number] != BIRTH || this.age[number] != age
+                || this.epoch[number] != epoch || childCount[number] != children;
+        lastVisited[number] = visitPass;
+        for (int c = 0; !dirty && c < children; c++) {
+            NodeRef kid = tree.getChild(node, c);
+            dirty = child[number][c] != kid.getNumber()
+                    || childAge[number][c] != tree.getNodeHeight(kid) + offset;
+        }
         append(number, BIRTH, age, epoch, -1, children);
         for (int c = 0; c < children; c++) {
-            NodeRef below = tree.getChild(node, c);
-            child[number][c] = below.getNumber();
-            childAge[number][c] = tree.getNodeHeight(below) + offset;
+            NodeRef kid = tree.getChild(node, c);
+            child[number][c] = kid.getNumber();
+            childAge[number][c] = tree.getNodeHeight(kid) + offset;
         }
+        nodeDirty[number] = dirty;
         ordered &= isOrdered(number);
+        return dirty;
     }
 
     private boolean isOrdered(int node) {
@@ -712,19 +762,25 @@ public class MultiTypeBirthDeathLikelihood {
     double calculateLogLikelihood(Tree tree, int[] tipTypes) {
         stemOriginAge = Double.NaN;
         if (!withinPieceBudget(tree)) return Double.NEGATIVE_INFINITY;
+        if (density == null || density.length != tree.getNodeCount()) {
+            allocateDensities(tree.getNodeCount());
+        }
         traverse(tree, tipTypes);
         if (!isOrdered()) return Double.NEGATIVE_INFINITY;
         int operationCount = getOperationCount();
 
-        if (density == null || density.length != tree.getNodeCount()) {
-            allocateDensities(tree.getNodeCount());
-        }
         return evaluatePass(operationCount);
     }
 
     private double evaluatePass(int operationCount) {
         try {
             evaluateSerially(operationCount);
+            // Only a pass that ran to completion has refreshed every dirty density, so only
+            // such a pass may spend the invalidation. Returning early for an unordered tree, or
+            // unwinding below, must leave allDirty standing: otherwise a rate change is
+            // forgotten without ever having been applied, and stale densities read as clean.
+            allDirty = false;
+            densityTolerance = heightTolerance;
             return atRoot(getRootNodeNumber(), getLeafCount(), getRootAge());
         } catch (ArithmeticException refused) {
             return Double.NEGATIVE_INFINITY;
@@ -737,7 +793,7 @@ public class MultiTypeBirthDeathLikelihood {
         if (hasOrigin()) {
             if (originAge < rootAge) return Double.NEGATIVE_INFINITY;
             if (stemTop == null) stemTop = new double[typeCount];
-            propagate(rootNode, rootAge, originAge, atRoot, stemTop, false);
+            propagate(rootNode, rootAge, originAge, atRoot, stemTop, true);
             stemOriginAge = originAge;
             for (int i = 0; i < typeCount; i++) sum += rootPrior[i] * stemTop[i];
         } else {
@@ -770,6 +826,7 @@ public class MultiTypeBirthDeathLikelihood {
     private boolean[] mark;
 
     private void allocateDensities(int nodeCount) {
+        allDirty = true;
         density = new double[nodeCount][typeCount];
         scaleFactor = new double[nodeCount];
         logNorm = new double[nodeCount];
@@ -783,7 +840,7 @@ public class MultiTypeBirthDeathLikelihood {
         int[] postorder = this.postorder;
         for (int o = 0; o < operationCount; o++) {
             int node = postorder[o];
-            evaluate(node);
+            if (nodeDirty[node]) evaluate(node);
             mark[node] = true;
         }
         finishSums();
@@ -886,7 +943,7 @@ public class MultiTypeBirthDeathLikelihood {
     private double[] propagateToParent(int node, int child, double[] lifted) {
         double[] below = density[this.child[node][child]];
         propagate(this.child[node][child],
-                childAge[node][child], age[node], below, lifted, false);
+                childAge[node][child], age[node], below, lifted, true);
         return lifted;
     }
 
@@ -914,7 +971,7 @@ public class MultiTypeBirthDeathLikelihood {
     private double[] recordUpper;
     private double[] recordInput;
     private double[] recordLifted;
-    private boolean recording;
+    private boolean recording = true;
 
     private void allocateRecord(int nodeCount) {
         recordLower = new double[nodeCount];
@@ -1343,13 +1400,7 @@ public class MultiTypeBirthDeathLikelihood {
 
     private void reversePass(Tree tree, int[] tipTypes) {
         extinctionSourcesAbsorbed = false;
-        recording = true;
-        double logL;
-        try {
-            logL = calculateLogLikelihood(tree, tipTypes);
-        } finally {
-            recording = false;
-        }
+        double logL = calculateLogLikelihood(tree, tipTypes);
         if (Double.isNaN(logL) || Double.isInfinite(logL)) {
             throw new ArithmeticException("log likelihood is not finite");
         }

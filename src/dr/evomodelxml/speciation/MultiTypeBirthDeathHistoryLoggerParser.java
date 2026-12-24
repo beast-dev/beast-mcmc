@@ -43,6 +43,8 @@ public class MultiTypeBirthDeathHistoryLoggerParser extends AbstractXMLObjectPar
 
     public static final String MULTI_TYPE_BIRTH_DEATH_HISTORY_LOGGER = "multiTypeBirthDeathHistoryLogger";
 
+    public static final String EVENTS = "events";
+
     public String getParserName() {
         return MULTI_TYPE_BIRTH_DEATH_HISTORY_LOGGER;
     }
@@ -52,22 +54,33 @@ public class MultiTypeBirthDeathHistoryLoggerParser extends AbstractXMLObjectPar
         String id = xo.getId() != null ? xo.getId() : MultiTypeBirthDeathLogger.HISTORY_PREFIX;
         MultiTypeBirthDeathLogger logger;
         try {
-            logger = new MultiTypeBirthDeathLogger(id, Collections.<Likelihood>singletonList(likelihood), true);
+            MultiTypeBirthDeathLogger.Events events = MultiTypeBirthDeathLogger.Events.parse(
+                    xo.getAttribute(EVENTS, MultiTypeBirthDeathLogger.Events.BOTH.getLabel()));
+            logger = new MultiTypeBirthDeathLogger(id, Collections.<Likelihood>singletonList(likelihood), true,
+                    events);
         } catch (IllegalArgumentException iae) {
             throw new XMLParseException(iae.getMessage());
         }
         Tree tree = likelihood.getTree();
         Logger.getLogger("dr.evomodel").info("Logging multi-type birth-death type histories of tree "
                 + (tree.getId() != null ? tree.getId() : "(no id)") + " as traits "
-                + MultiTypeBirthDeathLogger.NODE_TYPE_TRAIT + " and "
-                + MultiTypeBirthDeathLogger.MIGRATIONS_TRAIT);
+                + MultiTypeBirthDeathLogger.NODE_TYPE_TRAIT + ", "
+                + MultiTypeBirthDeathLogger.HISTORY_TRAIT + " and "
+                + logger.getCountTraitName());
         return logger;
     }
 
     public String getParserDescription() {
-        return "Logs a posterior type history of one multi-type birth-death tree per state, with node types and "
-                + "branch migrations as the tree traits " + MultiTypeBirthDeathLogger.NODE_TYPE_TRAIT + " and "
-                + MultiTypeBirthDeathLogger.MIGRATIONS_TRAIT + ".";
+        return "Logs a posterior type history of one multi-type birth-death tree per state: node types as "
+                + MultiTypeBirthDeathLogger.NODE_TYPE_TRAIT + ", the realized type changes along each branch as "
+                + MultiTypeBirthDeathLogger.HISTORY_TRAIT + ", and their count per branch as "
+                + MultiTypeBirthDeathLogger.MIGRATIONS_TRAIT + ", "
+                + MultiTypeBirthDeathLogger.CROSS_BIRTHS_TRAIT + " or "
+                + MultiTypeBirthDeathLogger.TYPE_CHANGES_TRAIT + " as the events attribute selects. Reporting one "
+                + "mechanism alone leaves gaps in the path, so only both gives a history that reads back as a "
+                + "continuous walk from a parent's type to its child's. The post-processing tools hard-code the "
+                + "attribute name \"history\", so to feed them log the branch trait through a trait element "
+                + "carrying tag=\"history\"; under its own name they report no jumps rather than an error.";
     }
 
     public Class getReturnType() {
@@ -79,6 +92,7 @@ public class MultiTypeBirthDeathHistoryLoggerParser extends AbstractXMLObjectPar
     }
 
     private final XMLSyntaxRule[] rules = {
-            new ElementRule(SpeciationLikelihood.class, "the speciationLikelihood whose tree is logged")
+            new ElementRule(SpeciationLikelihood.class, "the speciationLikelihood whose tree is logged"),
+            AttributeRule.newStringRule(EVENTS, true, "which type changes on the sampled tree to report: migration, crossBirth or both (default both)")
     };
 }

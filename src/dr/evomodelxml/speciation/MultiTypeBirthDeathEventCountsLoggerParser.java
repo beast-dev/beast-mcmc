@@ -42,6 +42,8 @@ public class MultiTypeBirthDeathEventCountsLoggerParser extends AbstractXMLObjec
 
     public static final String MULTI_TYPE_BIRTH_DEATH_EVENT_COUNTS_LOGGER = "multiTypeBirthDeathEventCountsLogger";
 
+    public static final String EVENTS = "events";
+
     public String getParserName() {
         return MULTI_TYPE_BIRTH_DEATH_EVENT_COUNTS_LOGGER;
     }
@@ -55,7 +57,9 @@ public class MultiTypeBirthDeathEventCountsLoggerParser extends AbstractXMLObjec
         String id = xo.getId() != null ? xo.getId() : MultiTypeBirthDeathLogger.COUNTS_PREFIX;
         MultiTypeBirthDeathLogger logger;
         try {
-            logger = new MultiTypeBirthDeathLogger(id, likelihoods, false);
+            MultiTypeBirthDeathLogger.Events events = MultiTypeBirthDeathLogger.Events.parse(
+                    xo.getAttribute(EVENTS, MultiTypeBirthDeathLogger.Events.BOTH.getLabel()));
+            logger = new MultiTypeBirthDeathLogger(id, likelihoods, false, events);
         } catch (IllegalArgumentException iae) {
             throw new XMLParseException(iae.getMessage());
         }
@@ -68,7 +72,10 @@ public class MultiTypeBirthDeathEventCountsLoggerParser extends AbstractXMLObjec
     public String getParserDescription() {
         return "Logs the posterior expected event counts of multi-type birth-death trees of one model, summed over "
                 + "the trees: transmissions, migrations, births, deaths and lineages unsampled at the present, split "
-                + "into those on the sampled tree and those in unsampled subtrees.";
+                + "into those on the sampled tree and those in unsampled subtrees. The events attribute selects "
+                + "which of the transmission and migration columns are written. Of the cross-type births on a "
+                + "sampled branch, only the hiddenSwitch share changes the type of the sampled lineage, so that "
+                + "column, not hiddenOnSampled, is the one a sampled type history converges to.";
     }
 
     public Class getReturnType() {
@@ -81,6 +88,7 @@ public class MultiTypeBirthDeathEventCountsLoggerParser extends AbstractXMLObjec
 
     private final XMLSyntaxRule[] rules = {
             new ElementRule(Likelihood.class, "speciationLikelihoods of one model, or compounds of them",
-                    1, Integer.MAX_VALUE)
+                    1, Integer.MAX_VALUE),
+            AttributeRule.newStringRule(EVENTS, true, "which type changes on the sampled tree to report: migration, crossBirth or both (default both)")
     };
 }

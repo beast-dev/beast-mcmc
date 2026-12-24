@@ -193,6 +193,8 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
             {"cladogeneticBirths.B.to.A", "transmissions.B.to.A.atNodes"},
             {"hiddenCrossBirths.A.to.B", "transmissions.A.to.B.hiddenSwitch"},
             {"hiddenCrossBirths.B.to.A", "transmissions.B.to.A.hiddenSwitch"},
+            {"time.A", "time.A"},
+            {"time.B", "time.B"},
     };
 
     /**
@@ -531,6 +533,54 @@ public class MultiTypeBirthDeathLikelihoodTest extends TestCase {
         }
         assertTrue("the stem must carry events to make this test meaningful", stemEvents > 0);
         System.out.println("  stem carried " + stemEvents + " events over " + replicates + " draws");
+    }
+
+    /**
+     * Two identities that hold exactly, with no Monte Carlo, and that pin the two columns the
+     * count audit added.  The expected lineage-time on the sampled tree must sum over types to the
+     * tree length plus the stem, because that time is spent in some type.  The expected births at
+     * internal nodes, same-type and cross-type together, must sum to the number of internal nodes,
+     * because every internal node is exactly one birth.  Neither identity can be seen through the
+     * aggregate columns alone: births.X lumps its node term in with two unobservable ones, and
+     * before the audit no column reported the observed lineage-time at all.
+     */
+    public void testAnalyticNodeAndTimeIdentities() throws Exception {
+        final double origin = 4.0;
+        DefaultTreeModel tree = makeTree(new String[]{"1", "2", "3"}, new String[]{"A", "B", "A"});
+
+        MultiTypeBirthDeathSerialSamplingModel mtModel = new MultiTypeBirthDeathSerialSamplingModel(
+                "mtbdIdentities", new String[]{"A", "B"}, "state",
+                new Parameter.Default(new double[]{1.2, 1.0}), new Parameter.Default(new double[]{0.3, 0.3}),
+                new Parameter.Default(new double[]{0.2, 0.2}), new Parameter.Default(new double[]{0.4, 0.4}),
+                new Parameter.Default(new double[]{0.3, 0.3}), new Parameter.Default(new double[]{1.0, 1.0}),
+                new Parameter.Default(new double[]{0.2, 0.2}), null, null, null, 0.0,
+                new Parameter.Default(origin), true, new double[]{0.0}, 0.0, 0.0, 0, 0, Units.Type.YEARS);
+
+        List<Likelihood> likelihoods = Collections.<Likelihood>singletonList(
+                new SpeciationLikelihood(tree, mtModel, "mtIdentities"));
+        Map<String, NumberColumn> c =
+                columnsByName(new MultiTypeBirthDeathLogger("counts", likelihoods, false));
+
+        double treeLength = 0.0;
+        for (int i = 0; i < tree.getNodeCount(); ++i) {
+            NodeRef node = tree.getNode(i);
+            if (!tree.isRoot(node)) treeLength += tree.getBranchLength(node);
+        }
+        double stem = origin - tree.getNodeHeight(tree.getRoot());
+
+        double time = c.get("time.A").getDoubleValue() + c.get("time.B").getDoubleValue();
+        assertEquals("expected lineage-time must account for the sampled tree and its stem",
+                treeLength + stem, time, 1.0e-6);
+
+        double atNodes = c.get("births.A.atNodes").getDoubleValue()
+                + c.get("births.B.atNodes").getDoubleValue()
+                + c.get("transmissions.A.to.B.atNodes").getDoubleValue()
+                + c.get("transmissions.B.to.A.atNodes").getDoubleValue();
+        assertEquals("every internal node is exactly one birth",
+                tree.getInternalNodeCount(), atNodes, 1.0e-6);
+
+        System.out.println("  time identity: " + time + " vs " + (treeLength + stem)
+                + "; node identity: " + atNodes + " vs " + tree.getInternalNodeCount());
     }
 
     public static Test suite() {

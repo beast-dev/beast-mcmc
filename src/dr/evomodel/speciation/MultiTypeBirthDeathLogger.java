@@ -270,6 +270,12 @@ public class MultiTypeBirthDeathLogger extends AbstractModel implements Loggable
         return c[row][i * c[COUNT_OBSERVED_TIME].length + j];
     }
 
+    /**
+     * Every cross-type birth from a type-i parent with a type-j cross offspring, wherever it sits.
+     * Of the four summands only COUNT_NODE_CROSS and COUNT_HIDDEN_SWITCH change the type of a
+     * lineage on the sampled tree, so a realized history's cladogeneticBirths and
+     * hiddenCrossBirths converge to ".atNodes" and ".hiddenSwitch", never to this total.
+     */
     static double transmissions(double[][] c, int i, int j) {
         return pair(c, COUNT_NODE_CROSS, i, j) + pair(c, COUNT_HIDDEN_SWITCH, i, j) + pair(c, COUNT_HIDDEN_KEPT, i, j)
                 + pair(c, COUNT_UNOBSERVED_CROSS, i, j);
@@ -286,14 +292,32 @@ public class MultiTypeBirthDeathLogger extends AbstractModel implements Loggable
         return pair(c, COUNT_HIDDEN_SWITCH, i, j) + pair(c, COUNT_HIDDEN_KEPT, i, j);
     }
 
+    /**
+     * Every migration i to j in the whole process, sampled tree and unsampled parts together.  A
+     * realized history sees only the first summand, so it converges to ".sampled" and not to this
+     * column, whose suffix it otherwise shares: a history logger and a counts logger on the same
+     * model emit "migrations.i.to.j" as two different quantities side by side.
+     */
     static double migrations(double[][] c, int i, int j) {
         return pair(c, COUNT_MIGRATION, i, j) + pair(c, COUNT_UNOBSERVED_MIGRATION, i, j);
     }
 
+     /**
+      * Every SAME-type birth from a type-i parent.  Cross-type births are not here; they are in
+      * transmissions(), so this column understates the births a type-i lineage initiates.  Of the
+      * three summands only COUNT_NODE_SAME is an internal node of the sampled tree and so fixed by
+      * a realization, which is why ".atNodes" reports it alone.
+      */
     static double sameTypeBirths(double[][] c, int i) {
         return c[COUNT_NODE_SAME][i] + c[COUNT_HIDDEN_SAME][i] + c[COUNT_UNOBSERVED_SAME][i];
     }
 
+    /**
+     * COUNT_TIPS_NOT_REMOVED is computed by the sweep but deliberately has no column.  It is the
+     * expected number of serially sampled tips the lineage survived, which is zero unless sampling
+     * is serial and the treatment probability is below one, and no realization could be compared
+     * against it: the sampled tree records that a tip was sampled, not that it continued.
+     */
     private LogColumn[] countColumns() {
         String prefix = prefix();
         int d = model.getTypeCount();
@@ -321,9 +345,14 @@ public class MultiTypeBirthDeathLogger extends AbstractModel implements Loggable
         }
         for (int i = 0; i < d; i++) {
             final int a = i;
-            add(columns, prefix + ".births." + label(i), c -> sameTypeBirths(c, a));
+            String births = prefix + ".births." + label(i);
+            add(columns, births, c -> sameTypeBirths(c, a));
+            add(columns, births + ".atNodes", c -> c[COUNT_NODE_SAME][a]);
+            add(columns, births + ".hiddenOnSampled", c -> c[COUNT_HIDDEN_SAME][a]);
+            add(columns, births + ".unsampled", c -> c[COUNT_UNOBSERVED_SAME][a]);
             add(columns, prefix + ".deaths." + label(i), c -> c[COUNT_UNOBSERVED_DEATH][a]);
             add(columns, prefix + ".unsampledAtPresent." + label(i), c -> c[COUNT_UNSAMPLED_AT_PRESENT][a]);
+            add(columns, prefix + ".time." + label(i), c -> c[COUNT_OBSERVED_TIME][a]);
             add(columns, prefix + ".hiddenTime." + label(i), c -> c[COUNT_UNOBSERVED_TIME][a]);
         }
         return columns.toArray(new LogColumn[0]);

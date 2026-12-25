@@ -150,6 +150,20 @@ public class MultiTypeBirthDeathLikelihood {
         }
     }
 
+    /**
+     * Declares that every dirty node's density has just been refreshed -- by this class, or by a
+     * subclass that evaluates through another engine. Only a pass that ran to completion may say
+     * so; see the comment in evaluatePass.
+     */
+    void densitiesRefreshed() {
+        allDirty = false;
+        densityTolerance = heightTolerance;
+    }
+
+    boolean isAllDirty() {
+        return allDirty;
+    }
+
     private void resetPassState() {
         allDirty = true;
         if (mark != null) Arrays.fill(mark, false);
@@ -208,7 +222,7 @@ public class MultiTypeBirthDeathLikelihood {
     }
 
     int operationCount;
-    private boolean[] nodeDirty;
+    boolean[] nodeDirty;
     private int[] lastVisited;
     private int visitPass;
     private boolean allDirty = true;
@@ -779,8 +793,7 @@ public class MultiTypeBirthDeathLikelihood {
             // such a pass may spend the invalidation. Returning early for an unordered tree, or
             // unwinding below, must leave allDirty standing: otherwise a rate change is
             // forgotten without ever having been applied, and stale densities read as clean.
-            allDirty = false;
-            densityTolerance = heightTolerance;
+            densitiesRefreshed();
             return atRoot(getRootNodeNumber(), getLeafCount(), getRootAge());
         } catch (ArithmeticException refused) {
             return Double.NEGATIVE_INFINITY;

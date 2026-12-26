@@ -465,6 +465,12 @@ public class HierarchicalSubstitutionModelParserTest extends TestCase {
         return ((HierarchicalSubstitutionModel) store.get("hrate").getNativeObject()).getRateProvider().getTreeModel();
     }
 
+    public void testRatesFromNewickRefusesTreeModel() throws Exception {
+        String message = parseFailure(TAXA_AND_TREE + model(CHARACTER_TREE,
+                "    <ratesParameter fromNewick=\"true\"><parameter id=\"hrate.rates\"/></ratesParameter>\n"));
+        assertTrue(message, message.contains("needs characterTreeNewick or a characterTreeModel"));
+    }
+
     @SuppressWarnings("unchecked")
     public void testBranchLengthsSetToOne() throws Exception {
         Map<String, XMLObject>[] store = new Map[1];

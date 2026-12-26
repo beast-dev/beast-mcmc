@@ -56,8 +56,10 @@ import java.util.Map;
  * of the skeleton (index = node number - S, 0 = collapsed, the root's entry held at 1) when the topology is sampled,
  * or fixed flags when a fixed Newick has a multifurcation. As a Tree it is the contracted tree, the view that is
  * logged: tips keep the skeleton's numbers, internal nodes are numbered S, S + 1, ... in post-order with children
- * ordered by their smallest state, and every branch has length 1. It fires a change only when the contracted tree
- * changes. The skeleton can only be changed by the character-tree operators: an edit that changes the root node or a
+ * ordered by their smallest state. Its node heights and branch lengths come from a separate tree that is only used for
+ * logging: the length of a branch is the absolute value of the normalised clade rate at its parent node, or 1 without a
+ * hierarchical substitution model. They are refreshed by getRoot(), where every traversal starts. It fires a change
+ * only when the contracted tree changes. The skeleton can only be changed by the character-tree operators: an edit that changes the root node or a
  * branch length is refused.
  *
  * @author Xiang Ji
@@ -69,6 +71,7 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
 
     private final DefaultTreeModel skeleton;
     private final DataType dataType;
+    private String inputNewick;
     private final Parameter keep;
     private final CharacterTreeContraction contraction;
     private final boolean variable;
@@ -79,6 +82,7 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
     private final int[] minState;
 
     private FlexibleTree view;
+    private FlexibleTree logTree;
     private int[] skeletonNodeOfView;
     private boolean viewKnown = false;
     private final double[] viewKeep;
@@ -101,7 +105,7 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
                         return null;
                     }
                     ensureView();
-                    return rateModel.getCladeRate(skeletonNodeOfView[node.getNumber()]);
+                    return cladeRate(node.getNumber());
                 }
             });
 
@@ -118,6 +122,7 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
         this.skeleton = built.skeleton;
         AbstractHierarchicalRateProvider.setUnitBranchLengths(skeleton);
         this.dataType = dataType;
+        this.inputNewick = newick;
         this.variable = variable;
         this.stateCount = skeleton.getExternalNodeCount();
         if (dataType.getStateCount() != stateCount) {
@@ -166,6 +171,17 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
 
     public DefaultTreeModel getSkeleton() {
         return skeleton;
+    }
+
+    /**
+     * The Newick as written, with its branch lengths, which the character tree itself does not use.
+     */
+    public String getInputNewick() {
+        return inputNewick;
+    }
+
+    public void setInputNewick(String newick) {
+        inputNewick = newick;
     }
 
     public Parameter getKeep() {
@@ -342,6 +358,17 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
             return;
         }
         signature = computeSignature();
+        view = buildTree();
+        logTree = buildTree();
+        skeletonNodeOfView = new int[view.getNodeCount()];
+        for (int i = 0; i < view.getNodeCount(); i++) {
+            skeletonNodeOfView[i] = (Integer) ((FlexibleNode) view.getNode(i)).getAttribute("skeletonNode");
+        }
+        viewKnown = true;
+        updateLogTree();
+    }
+
+    private FlexibleTree buildTree() {
         final List<Integer> skeletonNodes = new ArrayList<Integer>();
         final FlexibleNode root = buildView(rootNumber, skeletonNodes);
         final int maxDepth = setDepths(root, 0);
@@ -350,13 +377,39 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
         for (int i = 0; i < stateCount; i++) {
             taxonNumbers.put(skeleton.getNodeTaxon(skeleton.getExternalNode(i)), skeleton.getExternalNode(i).getNumber());
         }
-        view = new FlexibleTree(root, taxonNumbers);
-        view.setId(getId());
-        skeletonNodeOfView = new int[view.getNodeCount()];
-        for (int i = 0; i < view.getNodeCount(); i++) {
-            skeletonNodeOfView[i] = (Integer) ((FlexibleNode) view.getNode(i)).getAttribute("skeletonNode");
+        final FlexibleTree tree = new FlexibleTree(root, taxonNumbers);
+        tree.setId(getId());
+        return tree;
+    }
+
+    private double cladeRate(int viewNode) {
+        return rateModel.getCladeRate(skeletonNodeOfView[viewNode]);
+    }
+
+    private void updateLogTree() {
+        if (rateModel == null) {
+            return;
         }
-        viewKnown = true;
+        final double[] distance = new double[logTree.getNodeCount()];
+        final FlexibleNode root = (FlexibleNode) logTree.getRoot();
+        final double maxDistance = setLogLengths(root, 0.0, distance);
+        for (int i = 0; i < distance.length; i++) {
+            ((FlexibleNode) logTree.getNode(i)).setHeight(maxDistance - distance[i]);
+        }
+    }
+
+    private double setLogLengths(FlexibleNode node, double fromRoot, double[] distance) {
+        distance[node.getNumber()] = fromRoot;
+        if (node.isExternal()) {
+            return fromRoot;
+        }
+        final double length = Math.abs(cladeRate(node.getNumber()));
+        double max = fromRoot;
+        for (int c = 0; c < node.getChildCount(); c++) {
+            node.getChild(c).setLength(length);
+            max = Math.max(max, setLogLengths(node.getChild(c), fromRoot + length, distance));
+        }
+        return max;
     }
 
     private FlexibleNode buildView(int node, List<Integer> skeletonNodes) {
@@ -455,7 +508,9 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
     }
 
     public NodeRef getRoot() {
-        return view().getRoot();
+        ensureView();
+        updateLogTree();
+        return view.getRoot();
     }
 
     public int getNodeCount() {
@@ -491,7 +546,8 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
     }
 
     public double getNodeHeight(NodeRef node) {
-        return view().getNodeHeight(node);
+        ensureView();
+        return logTree.getNodeHeight(logTree.getNode(node.getNumber()));
     }
 
     public boolean hasBranchLengths() {
@@ -499,7 +555,8 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
     }
 
     public double getBranchLength(NodeRef node) {
-        return view().getBranchLength(node);
+        ensureView();
+        return logTree.getBranchLength(logTree.getNode(node.getNumber()));
     }
 
     public double getNodeRate(NodeRef node) {
@@ -535,7 +592,8 @@ public class CharacterTreeModel extends AbstractModel implements Tree, TreeTrait
     }
 
     public Tree getCopy() {
-        return view().getCopy();
+        getRoot();
+        return logTree.getCopy();
     }
 
     public int getTaxonCount() {

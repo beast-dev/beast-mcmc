@@ -32,6 +32,7 @@ import dr.evolution.datatype.Nucleotides;
 import dr.evolution.tree.Tree;
 import dr.evolution.tree.TreeUtils;
 import dr.evomodel.substmodel.CharacterTreeModel;
+import dr.evoxml.NewickParser;
 import dr.evoxml.util.DataTypeUtils;
 import dr.inference.model.Parameter;
 import dr.xml.*;
@@ -78,10 +79,34 @@ public class CharacterTreeModelParser extends AbstractXMLObjectParser {
         } catch (IllegalArgumentException e) {
             throw new XMLParseException("characterTreeModel '" + id + "': " + e.getMessage());
         }
+        final String written = newickElementText(xo);
+        if (written != null) {
+            model.setInputNewick(written);
+        }
         Logger.getLogger("dr.evomodel").info("Character tree model '" + id + "': " + model.getContractedNewick()
                 + (keep != null ? " topology sampled (keep " + keep.getId() + ")," : variable ? " variable binary tree," : " fixed,")
                 + " " + model.getContractedInternalNodeCount() + " internal nodes");
         return model;
+    }
+
+    /**
+     * The text of a newick element; its Tree has already moved the tips to their dates, which changes branch lengths.
+     */
+    private static String newickElementText(XMLObject xo) {
+        for (int i = 0; i < xo.getChildCount(); i++) {
+            Object raw = xo.getRawChild(i);
+            if (raw instanceof Reference) {
+                raw = ((Reference) raw).getReferenceObject();
+            }
+            if (raw instanceof XMLObject && ((XMLObject) raw).getName().equals(NewickParser.NEWICK)) {
+                final StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < ((XMLObject) raw).getChildCount(); k++) {
+                    sb.append(((XMLObject) raw).getRawChild(k));
+                }
+                return sb.toString().trim();
+            }
+        }
+        return null;
     }
 
     @Override

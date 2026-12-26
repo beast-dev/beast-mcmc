@@ -29,7 +29,11 @@ package dr.evomodelxml.substmodel;
 
 import dr.evolution.alignment.HierarchicalRateAggregatedPattern;
 import dr.evolution.alignment.PatternList;
+import dr.evolution.datatype.DataType;
 import dr.evolution.datatype.Nucleotides;
+import dr.evolution.io.NewickImporter;
+import dr.evolution.tree.NodeRef;
+import dr.evolution.tree.Tree;
 import dr.evomodel.branchmodel.BranchModel;
 import dr.evomodel.substmodel.AbstractHierarchicalRateProvider;
 import dr.evomodel.substmodel.CharacterTreeContraction;
@@ -48,7 +52,10 @@ import dr.inference.model.Parameter;
 import dr.xml.*;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 /**
@@ -65,6 +72,7 @@ public class HierarchicalSubstitutionModelParser extends AbstractXMLObjectParser
     public static final String HIERARCHICAL_SUBSTITUTION_MODEL = "hierarchicalSubstitutionModel";
     public static final String CHARACTER_TREE = "characterTree";
     public static final String RATES_PARAMETER = "ratesParameter";
+    public static final String FROM_NEWICK = "fromNewick";
     public static final String KAPPA = "kappa";
     public static final String KAPPA1 = "kappa1";
     public static final String KAPPA2 = "kappa2";
@@ -158,7 +166,13 @@ public class HierarchicalSubstitutionModelParser extends AbstractXMLObjectParser
                 }
             }
             final String givenLengths = AbstractHierarchicalRateProvider.setUnitBranchLengths(tree);
-            if (givenLengths != null) {
+            final boolean fromNewick = RATES_PARAMETER.equals(selector)
+                    && xo.getChild(RATES_PARAMETER).getAttribute(FROM_NEWICK, false);
+            if (fromNewick) {
+                setRatesFromNewick(xo, characterTreeModel, tree, freqModel.getDataType(), contraction, slotOfInternal,
+                        sampled);
+            }
+            if (givenLengths != null && !fromNewick) {
                 Logger.getLogger("dr.evomodel").info("WARNING: hierarchical substitution model"
                         + (xo.hasId() ? " '" + xo.getId() + "'" : "") + ": the branch lengths of the character tree are ignored; "
                         + givenLengths + " was converted to " + dr.evolution.tree.TreeUtils.newick(tree) + " (all branch lengths 1)");
@@ -213,6 +227,10 @@ public class HierarchicalSubstitutionModelParser extends AbstractXMLObjectParser
                         new Parameter.Default(tree.getInternalNodeCount(), 1.0), tree, freqModel, true);
                 form = "no selector: Default with all rates 1.0";
             }
+            if (fromNewick) {
+                form += ", starting values from the branch lengths of the Newick: " + java.util.Arrays.toString(
+                        ((Parameter) xo.getElementFirstChild(RATES_PARAMETER)).getParameterValues());
+            }
             HierarchicalSubstitutionModel model = new HierarchicalSubstitutionModel(HIERARCHICAL_SUBSTITUTION_MODEL,
                     provider, freqModel);
             model.setEigenSystemType(HierarchicalSubstitutionModel.EigenSystemType.parse(
@@ -232,6 +250,138 @@ public class HierarchicalSubstitutionModelParser extends AbstractXMLObjectParser
             throw new XMLParseException(!xo.hasId() ? e.getMessage()
                     : "hierarchicalSubstitutionModel '" + xo.getId() + "': " + e.getMessage());
         }
+    }
+
+    /**
+     * Fills ratesParameter from the branch lengths of the character tree's Newick: the rate of an internal node is the
+     * length of the branches to its children, as in the tree log of a characterTreeModel. When the topology is sampled,
+     * the rates are divided by the root's, whose raw rate is 1 by convention.
+     */
+    private static void setRatesFromNewick(XMLObject xo, CharacterTreeModel characterTreeModel, TreeModel tree,
+                                           DataType dataType, CharacterTreeContraction contraction, int[] slotOfInternal,
+                                           boolean sampled) throws XMLParseException {
+        final String where = "hierarchicalSubstitutionModel: fromNewick ";
+        final String newick = characterTreeModel != null ? characterTreeModel.getInputNewick()
+                : xo.hasAttribute(CHARACTER_TREE_NEWICK) ? xo.getStringAttribute(CHARACTER_TREE_NEWICK) : null;
+        if (newick == null) {
+            throw new XMLParseException(where + "needs characterTreeNewick or a characterTreeModel; the heights of a "
+                    + "treeModel are not rates");
+        }
+        Object raw = xo.getChild(RATES_PARAMETER).getRawChild(0);
+        if (raw instanceof Reference) {
+            raw = ((Reference) raw).getReferenceObject();
+        }
+        if (raw instanceof XMLObject && ((XMLObject) raw).hasAttribute("value")) {
+            throw new XMLParseException(where + "sets the values of ratesParameter; remove its value attribute, or remove "
+                    + "fromNewick to use the values given");
+        }
+        final Map<BitSet, Double> rateOfClade = ratesOfNewick(newick, dataType, where);
+        final int tips = tree.getExternalNodeCount();
+        final int rootNumber = tree.getRoot().getNumber();
+        final Parameter rates = (Parameter) xo.getElementFirstChild(RATES_PARAMETER);
+        final double[] values = new double[slotOfInternal != null ? rateOfClade.size() : tree.getInternalNodeCount()];
+        double scale = 1.0;
+        if (sampled) {
+            scale = rateOfClade.get(cladeOf(tree, tree.getNode(rootNumber), dataType));
+            if (!(scale > 0.0)) {
+                throw new XMLParseException(where + "needs a positive root rate when the topology is sampled: " + newick);
+            }
+        }
+        for (int i = 0; i < tree.getInternalNodeCount(); i++) {
+            final int node = tips + i;
+            final int slot = slotOfInternal != null ? slotOfInternal[i] : i;
+            if (slot < 0) {
+                continue;
+            }
+            final boolean collapsed = contraction != null && contraction.isCollapsed(node);
+            values[slot] = collapsed ? 1.0 : rateOfClade.get(cladeOf(tree, tree.getNode(node), dataType)) / scale;
+        }
+        if (rates.getDimension() != values.length) {
+            rates.setDimension(values.length);
+        }
+        final XMLObject given = raw instanceof XMLObject ? (XMLObject) raw : null;
+        final double lower = limit(given, "lower", Double.NEGATIVE_INFINITY, where);
+        final double upper = limit(given, "upper", Double.POSITIVE_INFINITY, where);
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] < lower || values[i] > upper) {
+                throw new XMLParseException(where + "gives the rate " + values[i] + ", outside the bounds of ratesParameter: "
+                        + newick);
+            }
+            rates.setParameterValueQuietly(i, values[i]);
+        }
+        if (given != null && !given.hasAttribute("dimension")
+                && (given.hasAttribute("lower") || given.hasAttribute("upper"))) {
+            // a parameter element without a value drops its bounds
+            rates.addBounds(new Parameter.DefaultBounds(upper, lower, values.length));
+        }
+    }
+
+    private static double limit(XMLObject parameter, String name, double none, String where) throws XMLParseException {
+        if (parameter == null || !parameter.hasAttribute(name)) {
+            return none;
+        }
+        final double[] limits = parameter.getDoubleArrayAttribute(name);
+        if (limits.length != 1) {
+            throw new XMLParseException(where + "takes one " + name + " bound for all rates");
+        }
+        return limits[0];
+    }
+
+    private static Map<BitSet, Double> ratesOfNewick(String newick, DataType dataType, String where) throws XMLParseException {
+        if (newick.matches("(?s).*\\[&[^\\]]*rate=\\s*-.*")) {
+            throw new XMLParseException(where + "cannot read a negative rate, because a branch length has no sign; give the "
+                    + "rates in ratesParameter: " + newick);
+        }
+        final String plain = newick.replaceAll("\\[[^\\]]*\\]", "").replaceAll("\\)[^()]*$", ");");
+        final Tree written;
+        try {
+            written = new NewickImporter(plain).importTree(null);
+        } catch (Exception e) {
+            throw new XMLParseException(where + "cannot read " + newick + ": " + e.getMessage());
+        }
+        if (plain.length() - plain.replace(":", "").length() != written.getNodeCount() - 1) {
+            throw new XMLParseException(where + "needs a length on every branch below the root: " + newick);
+        }
+        double max = 0.0;
+        for (int i = 0; i < written.getNodeCount(); i++) {
+            if (!written.isRoot(written.getNode(i))) {
+                final double length = written.getBranchLength(written.getNode(i));
+                if (!(length >= 0.0) || Double.isInfinite(length)) {
+                    throw new XMLParseException(where + "needs finite branch lengths of 0 or more; found " + length + " in "
+                            + newick);
+                }
+                max = Math.max(max, length);
+            }
+        }
+        if (max == 0.0) {
+            throw new XMLParseException(where + "needs at least one branch length above 0: " + newick);
+        }
+        final Map<BitSet, Double> rateOfClade = new HashMap<BitSet, Double>();
+        for (int i = 0; i < written.getInternalNodeCount(); i++) {
+            final NodeRef node = written.getInternalNode(i);
+            final double rate = written.getBranchLength(written.getChild(node, 0));
+            for (int c = 1; c < written.getChildCount(node); c++) {
+                final double other = written.getBranchLength(written.getChild(node, c));
+                if (Math.abs(other - rate) > 1e-9 * max) {
+                    throw new XMLParseException(where + "needs equal lengths on the branches below one node, because they are "
+                            + "that node's rate; found " + rate + " and " + other + " in " + newick);
+                }
+            }
+            rateOfClade.put(cladeOf(written, node, dataType), rate);
+        }
+        return rateOfClade;
+    }
+
+    private static BitSet cladeOf(Tree tree, NodeRef node, DataType dataType) {
+        final BitSet states = new BitSet();
+        if (tree.isExternal(node)) {
+            states.set(AbstractHierarchicalRateProvider.stateOfCode(dataType, tree.getTaxonId(node.getNumber())));
+        } else {
+            for (int c = 0; c < tree.getChildCount(node); c++) {
+                states.or(cladeOf(tree, tree.getChild(node, c), dataType));
+            }
+        }
+        return states;
     }
 
     /**
@@ -386,7 +536,7 @@ public class HierarchicalSubstitutionModelParser extends AbstractXMLObjectParser
                     new XMLSyntaxRule[]{new XORRule(new ElementRule(TreeModel.class),
                             new ElementRule(CharacterTreeModel.class))}, true),
             new ElementRule(RATES_PARAMETER,
-                    new XMLSyntaxRule[]{new ElementRule(Parameter.class)}, true),
+                    new XMLSyntaxRule[]{AttributeRule.newBooleanRule(FROM_NEWICK, true), new ElementRule(Parameter.class)}, true),
             new ElementRule(EQUAL_RATES, new XMLSyntaxRule[]{}, true),
             new ElementRule(KAPPA,
                     new XMLSyntaxRule[]{new ElementRule(Parameter.class)}, true),

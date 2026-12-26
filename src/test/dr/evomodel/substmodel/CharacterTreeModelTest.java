@@ -211,6 +211,8 @@ public class CharacterTreeModelTest extends TestCase {
     private static Map<String, XMLObject> parse(String body) throws Exception {
         XMLParser parser = new XMLParser(true, true, false, null);
         parser.addXMLObjectParser(new NewickParser());
+        parser.addXMLObjectParser(new dr.evoxml.TaxaParser());
+        parser.addXMLObjectParser(new dr.evoxml.TaxonParser());
         parser.addXMLObjectParser(new ParameterParser());
         parser.addXMLObjectParser(new FrequencyModelParser());
         parser.addXMLObjectParser(new CharacterTreeModelParser());
@@ -295,5 +297,167 @@ public class CharacterTreeModelTest extends TestCase {
             }
             assertTrue(logged, logged.contains("[&rate="));
         }
+    }
+
+    private static void checkLoggedLengths(CharacterTreeModel tree) {
+        final String topology = tree.getContractedNewick();
+        final String logged = TreeUtils.newick(tree, new TreeTraitProvider[]{tree});
+        assertEquals(topology, logged.replaceAll("\\[[^\\]]*\\]|:[^,()\\[;]*", ""));
+        final Tree copy = tree.getCopy();
+        final NodeRef root = tree.getRoot();
+        double lowest = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < tree.getNodeCount(); i++) {
+            final NodeRef node = tree.getNode(i);
+            lowest = Math.min(lowest, tree.getNodeHeight(node));
+            if (node == root) continue;
+            final NodeRef parent = tree.getParent(node);
+            final double rate = (Double) tree.getTreeTrait("rate").getTrait(tree, parent);
+            assertEquals(logged, Math.abs(rate), tree.getBranchLength(node), 0.0);
+            assertEquals(logged, Math.abs(rate), tree.getNodeHeight(parent) - tree.getNodeHeight(node), 1e-12);
+            assertEquals(logged, Math.abs(rate), copy.getBranchLength(copy.getNode(i)), 0.0);
+        }
+        assertEquals(0.0, lowest, 0.0);
+        final DefaultTreeModel skeleton = tree.getSkeleton();
+        for (int i = 0; i < skeleton.getNodeCount(); i++) {
+            if (!skeleton.isRoot(skeleton.getNode(i))) {
+                assertEquals("the model's own tree", 1.0, skeleton.getBranchLength(skeleton.getNode(i)), 0.0);
+            }
+        }
+    }
+
+    public void testLoggedLengthsAreParentRates() throws Exception {
+        for (String newick : new String[]{"((A,G),C,T);", "((A,C),(G,T));", "(((A,C),G),T);", "(A,C,G,T);"}) {
+            for (boolean sampled : new boolean[]{false, true}) {
+                final int rateCount = sampled ? 3 : newick.replaceAll("[^(]", "").length();
+                final Map<String, XMLObject> store = parse(F + "  <characterTreeModel id=\"characterTree\" newick=\"" + newick + "\""
+                        + (sampled ? " variable=\"true\"><keep><parameter id=\"keep\"/></keep></characterTreeModel>\n" : "/>\n")
+                        + hrate("    <ratesParameter><parameter id=\"hrate.rates\" value=\""
+                        + new String[]{"", "0.8", "0.8 1.1", "0.6 2.1 0.9"}[rateCount] + "\"/></ratesParameter>\n"));
+                final CharacterTreeModel tree = (CharacterTreeModel) store.get("characterTree").getNativeObject();
+                final Parameter rates = (Parameter) store.get("hrate.rates").getNativeObject();
+                final Counter counter = new Counter();
+                tree.addModelListener(counter);
+                checkLoggedLengths(tree);
+                final String before = TreeUtils.newick(tree);
+                rates.setParameterValue(0, 3.7);
+                checkLoggedLengths(tree);
+                if (rateCount > 1 && !sampled) assertFalse(before.equals(TreeUtils.newick(tree)));
+                if (rateCount > 1) {
+                    rates.setParameterValueQuietly(0, 0.0);
+                    checkLoggedLengths(tree);
+                }
+                rates.setParameterValueQuietly(0, 0.4);
+                assertEquals("rates do not change the character tree", 0, counter.fired);
+                if (sampled) {
+                    final Parameter keep = tree.getKeep();
+                    final int rootSlot = tree.getSkeleton().getRoot().getNumber() - 4;
+                    for (int i = 0; i < keep.getDimension(); i++) {
+                        if (i == rootSlot) continue;
+                        keep.setParameterValue(i, 1.0 - keep.getParameterValue(i));
+                        checkLoggedLengths(tree);
+                    }
+                }
+            }
+        }
+    }
+
+    public void testNegativeRateGivesPositiveLength() throws Exception {
+        final Map<String, XMLObject> store = parse(F + "  <characterTreeModel id=\"characterTree\" newick=\"((A,G),(C,T));\"/>\n"
+                + hrate("    <kappa><parameter value=\"0.5\"/></kappa>\n"));
+        final CharacterTreeModel tree = (CharacterTreeModel) store.get("characterTree").getNativeObject();
+        checkLoggedLengths(tree);
+        final String logged = TreeUtils.newick(tree, new TreeTraitProvider[]{tree});
+        assertTrue(logged, logged.contains("[&rate=-"));
+        assertFalse(logged, logged.contains(":-"));
+    }
+
+    private static final String FROM_NEWICK =
+            "    <ratesParameter fromNewick=\"true\"><parameter id=\"hrate.rates\" lower=\"0.0\"/></ratesParameter>\n";
+
+    private static String inline(String newick, String rates) {
+        return F + "  <hierarchicalSubstitutionModel id=\"hrate\" characterTreeNewick=\"" + newick
+                + "\">\n    <frequencies><frequencyModel idref=\"f\"/></frequencies>\n" + rates
+                + "  </hierarchicalSubstitutionModel>\n";
+    }
+
+    private static String characterTree(String newick, boolean sampled) {
+        return F + "  <characterTreeModel id=\"characterTree\" newick=\"" + newick + "\"" + (sampled
+                ? " variable=\"true\"><keep><parameter id=\"keep\"/></keep></characterTreeModel>\n" : "/>\n");
+    }
+
+    private static String values(Map<String, XMLObject> store) {
+        return java.util.Arrays.toString(((Parameter) store.get("hrate.rates").getNativeObject()).getParameterValues());
+    }
+
+    private static void assertSameGenerator(Map<String, XMLObject> a, Map<String, XMLObject> b) {
+        final double[] qa = new double[16], qb = new double[16];
+        ((HierarchicalSubstitutionModel) a.get("hrate").getNativeObject()).getInfinitesimalMatrix(qa);
+        ((HierarchicalSubstitutionModel) b.get("hrate").getNativeObject()).getInfinitesimalMatrix(qb);
+        for (int i = 0; i < 16; i++) assertEquals(qa[i], qb[i], 1e-12);
+    }
+
+    public void testRatesFromNewick() throws Exception {
+        final String[][] cases = {
+                {"((A:0.6,G:0.6):0.9,(C:2.1,T:2.1):0.9);", "[0.6, 2.1, 0.9]"},
+                {"((T:2.1,C:2.1):0.9,(A:0.6,G:0.6):0.9);", null},
+                {"(((A:0.3,C:0.3):0.7,G:0.7):1.5,T:1.5);", "[0.3, 0.7, 1.5]"},
+                {"((A:0.8,G:0.8):1.1,C:1.1,T:1.1);", "[0.8, 1.1]"},
+                {"(C:1.1,T:1.1,(A:0.0,G:0.0):1.1);", "[0.0, 1.1]"},
+                {"(A:0.5,C:0.5,G:0.5,T:0.5);", "[0.5]"}};
+        for (String[] c : cases) {
+            final Map<String, XMLObject> given = parse(inline(c[0], FROM_NEWICK));
+            final String values = values(given);
+            if (c[1] != null) assertEquals(c[0], c[1], values);
+            final String same = "    <ratesParameter><parameter id=\"hrate.rates\" value=\""
+                    + values.replaceAll("[\\[\\],]", "") + "\"/></ratesParameter>\n";
+            assertSameGenerator(given, parse(inline(c[0], same)));
+            assertEquals(0.0, ((Parameter) given.get("hrate.rates").getNativeObject()).getBounds().getLowerLimit(0), 0.0);
+
+            for (boolean sampled : new boolean[]{false, true}) {
+                final Map<String, XMLObject> model = parse(characterTree(c[0], sampled) + hrate(FROM_NEWICK));
+                assertSameGenerator(given, model);
+                final CharacterTreeModel tree = (CharacterTreeModel) model.get("characterTree").getNativeObject();
+                final Parameter rates = (Parameter) model.get("hrate.rates").getNativeObject();
+                if (sampled) {
+                    assertEquals(3, rates.getDimension());
+                    assertEquals(1.0, rates.getParameterValue(tree.getSkeleton().getRoot().getNumber() - 4), 0.0);
+                } else {
+                    assertEquals(values, values(model));
+                }
+                checkLoggedLengths(tree);
+                final String logged = TreeUtils.newick(tree, new TreeTraitProvider[]{tree});
+                assertSameGenerator(given, parse(inline(logged.replace("&", "&amp;"), FROM_NEWICK)));
+            }
+        }
+        final Map<String, XMLObject> clades = parse(inline(cases[1][0], FROM_NEWICK));
+        assertSameGenerator(clades, parse(inline(cases[0][0], FROM_NEWICK)));
+    }
+
+    public void testRatesFromNewickElement() throws Exception {
+        final String taxa = "  <taxa id=\"taxa\"><taxon id=\"A\"/><taxon id=\"C\"/><taxon id=\"G\"/><taxon id=\"T\"/></taxa>\n";
+        final Map<String, XMLObject> store = parse(F + taxa + "  <characterTreeModel id=\"characterTree\"><newick>\n"
+                + "((A:0.6,G:0.6):0.9,(C:2.1,T:2.1):0.9);\n</newick></characterTreeModel>\n" + hrate(FROM_NEWICK));
+        assertEquals("[0.6, 2.1, 0.9]", values(store));
+    }
+
+    public void testRatesFromNewickRefusals() throws Exception {
+        final String[][] cases = {
+                {"((A:0.6,G:0.7):0.9,(C:2.1,T:2.1):0.9);", "equal lengths"},
+                {"((A,G),(C,T));", "a length on every branch"},
+                {"((A:0.6,G):0.9,(C:2.1,T:2.1):0.9):0.3;", "a length on every branch"},
+                {"((A:0,G:0):0,(C:0,T:0):0);", "above 0"},
+                {"((A:-0.6,G:-0.6):0.9,(C:2.1,T:2.1):0.9);", "0 or more"},
+                {"((A:0.6,G:0.6)[&amp;rate=-0.6]:0.9,(C:2.1,T:2.1):0.9);", "negative rate"}};
+        for (String[] c : cases) {
+            final String message = failure(inline(c[0], FROM_NEWICK));
+            assertTrue(message, message.contains(c[1]));
+        }
+        String message = failure(inline(cases[0][0], FROM_NEWICK.replace("lower=\"0.0\"", "value=\"1.0 1.0 1.0\"")));
+        assertTrue(message, message.contains("remove its value attribute"));
+        message = failure(characterTree("((A:1,G:1):0,(C:2,T:2):0);", true) + hrate(FROM_NEWICK));
+        assertTrue(message, message.contains("positive root rate"));
+        final Map<String, XMLObject> store = parse(inline("((A:0.6,G:0.7):0.9,(C:2.1,T:2.1):0.9);",
+                FROM_NEWICK.replace("fromNewick=\"true\"", "fromNewick=\"false\"").replace("lower=\"0.0\"", "value=\"1.0 2.0 3.0\"")));
+        assertEquals("[1.0, 2.0, 3.0]", values(store));
     }
 }

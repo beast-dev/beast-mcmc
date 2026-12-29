@@ -82,7 +82,22 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
 
         @Override
         int[] getTipStates(int node) {
-            throw new RuntimeException("Not yet implemented");
+            // BEAGLE has no beagleGetTipStates; read them back from the pattern list, using the same
+            // taxon-id lookup BeagleDataLikelihoodDelegate used to push them in (setStates()).
+            if (tmpTipStates == null) {
+                tmpTipStates = new int[patternCount];
+            }
+            final int sequenceIndex = patternList.getTaxonIndex(tree.getTaxonId(node));
+            if (sequenceIndex == -1) {
+                // A ghost tip: it has no data in this partition, and BeagleDataLikelihoodDelegate.setGhostTip
+                // gave it the unknown state at every pattern. Say the same here.
+                Arrays.fill(tmpTipStates, dataType.getUnknownState());
+                return tmpTipStates;
+            }
+            for (int j = 0; j < patternCount; ++j) {
+                tmpTipStates[j] = patternList.getPatternState(sequenceIndex, j);
+            }
+            return tmpTipStates;
         }
 
         @Override
@@ -93,12 +108,26 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
 
         @Override
         public double[] getTransitionMatrix(int node, int parent) {
-            throw new RuntimeException("Not yet implemented");
+            // A branch's matrix is keyed by its child node, and BEAGLE returns row-major P[from][to]
+            // with the rate categories as the slowest-varying index -- exactly what the consumers index.
+            // Under BEAGLE_FLAG_SPECTRAL_REPRESENTATION the buffer holds an eigen-system rather than a
+            // dense matrix; beagleGetTransitionMatrix materializes it on CPU and refuses on GPU.
+            beagleDataLikelihoodDelegate.getBeagleInstance().getTransitionMatrix(
+                    evolutionaryProcessDelegate.getMatrixIndex(node),
+                    tmpTransitionMatrix);
+            return tmpTransitionMatrix;
         }
+
+        private int[] tmpTipStates;
 
         @Override
         public OrderedEvents getOrderedInformation(int node, int parent, double[] probabilities) {
 
+            if (probabilities == null) {
+                // simulateExternalNodeWithPartials leaves this null when every pattern at the tip was
+                // unambiguous, which is the common case; the add-ons need the matrix regardless.
+                probabilities = getTransitionMatrix(node, parent);
+            }
 
             double nodeTime = tree.getNodeHeight(tree.getNode(node));
             double parentTime = tree.getNodeHeight(tree.getNode(parent));
@@ -296,6 +325,7 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
 
         this.tmpPostOrder = new double[stateCount * patternCount * categoryCount];
         this.tmpConditional = new double[stateCount];
+        this.tmpCategory = new double[categoryCount];
         this.tmpTransitionMatrix = new double[stateCount * stateCount * categoryCount];
 
         this.useMAP = useMAP;
@@ -439,7 +469,8 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
         } else {
 
             double[] rootPartials = getPostOrderPartials(tree.getRoot().getNumber());
-            double[] posteriorWeightedCategory = tmpConditional;
+            // Must be categoryCount long, not stateCount: drawChoice normalises over measure.length.
+            double[] posteriorWeightedCategory = tmpCategory;
             double[] priorWeightedCategory = siteRateModel.getCategoryProportions();
 
             for (int j = 0; j < patternCount; ++j) {
@@ -557,7 +588,7 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
         for (int j = 0; j < patternCount; j++) {
 
             int category = siteSpecificRateCategory[j];
-            int offset = category * stateCount * patternCount + j * patternCount;
+            int offset = category * stateCount * patternCount + j * stateCount;
 
             for (int i = 0; i < stateCount; i++) {
                 conditional[i] = postOrderPartial[offset + i] * frequencies[i];
@@ -581,48 +612,43 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
         }
     }
 
-    @SuppressWarnings("unused")
     private void simulateExternalNodeWithStates(final int node, final int parent) {
 
-        int[] tipStates = getTipStates(node);
-//
-//        getTipStates(nodeNum, reconstructedStates[nodeNum]);
-//
-//        // Check for ambiguity codes and sample them
-//
-//        for (int j = 0; j < patternCount; j++) {
-//
-//            final int thisState = reconstructedStates[nodeNum][j];
-//
-//            if (dataType.isAmbiguousState(thisState)) {
-//
-//                final int parentIndex = parentState[j] * stateCount;
-//                int category = rateCategory == null ? 0 : rateCategory[j];
-//                int matrixIndex = category * stateCount * stateCount;
-//
-//                getMatrix(nodeNum, probabilities);
-//                System.arraycopy(probabilities, parentIndex + matrixIndex, conditionalProbabilities, 0, stateCount);
-//
-//                if (useAmbiguities && !dataType.isUnknownState(thisState)) { // Not completely unknown
-//                    boolean[] stateSet = dataType.getStateSet(thisState);
-//
-//                    for (int k = 0; k < stateCount; k++) {
-//                        if (!stateSet[k]) {
-//                            conditionalProbabilities[k] = 0.0;
-//                        }
-//                    }
-//                }
-//
-//                if (conditionalProbabilitiesInLogSpace) {
-//                    for (int k = 0; k < stateCount; k++) {
-//                        conditionalProbabilities[k] = Math.log(conditionalProbabilities[k]);
-//                    }
-//                }
-//                reconstructedStates[nodeNum][j] = drawChoice(conditionalProbabilities);
-//            }
+        // This branch runs only when useAmbiguities is false, in which case BEAGLE was handed compact
+        // tip states and clamped every code >= stateCount to "unknown" (BeagleCPUImpl.hpp setTipStates).
+        // The reconstruction must make the same assumption, so an ambiguous code is drawn from the
+        // unrestricted transition row rather than being restricted to its state set -- otherwise the
+        // sampled states would disagree with the partials the likelihood was computed from.
 
+        final int[] tipStates = getTipStates(node);
+        final int[] parentStates = reconstructedStates[parent];
+        final double[] conditionalProbabilities = tmpConditional;
+        double[] probabilities = null;
 
-        throw new RuntimeException("Not yet implemented");
+        for (int j = 0; j < patternCount; j++) {
+
+            final int thisState = tipStates[j];
+
+            if (dataType.isAmbiguousState(thisState)) {
+
+                if (probabilities == null) {
+                    probabilities = getTransitionMatrix(node, parent);
+                }
+
+                final int category = siteSpecificRateCategory[j];
+                final int matrixOffset = category * stateCount * stateCount;
+
+                System.arraycopy(probabilities, matrixOffset + parentStates[j] * stateCount,
+                        conditionalProbabilities, 0, stateCount);
+
+                reconstructedStates[node][j] = drawChoice(conditionalProbabilities);
+
+            } else {
+                reconstructedStates[node][j] = thisState;
+            }
+        }
+
+        hook(node, parent, probabilities);
     }
 
     private void simulateExternalNodeWithPartials(final int node, final int parent) {
@@ -847,6 +873,7 @@ public abstract class AbstractRealizedDiscreteTraitDelegate extends ProcessSimul
 
     protected double[] tmpPostOrder;
     protected double[] tmpConditional;
+    protected double[] tmpCategory;
     protected double[] tmpTransitionMatrix;
 
     private final boolean useTipPartials;

@@ -116,14 +116,17 @@ public class StateHistory {
                 counts[currentState * stateCount + nextState]++;
             }
             if (times != null) {
-                times[currentState] += (nextTime - currentTime);
+                // A waiting time is a duration, so take the magnitude: rescaleTimesOfEvents may have
+                // mapped the history onto a decreasing time axis (node heights, parent -> child), which
+                // is what MarkovJumpsBeagleTreeLikelihood and CompleteHistoryAddOn both do.
+                times[currentState] += Math.abs(nextTime - currentTime);
             }
             currentState = nextState;
             currentTime = nextTime;
         }
         if (times != null) { // Add last waiting time
             StateChange finalState = stateList.get(nJumps + 1);
-            times[currentState] += (finalState.getTime() - currentTime);
+            times[currentState] += Math.abs(finalState.getTime() - currentTime);
         }
     }
 

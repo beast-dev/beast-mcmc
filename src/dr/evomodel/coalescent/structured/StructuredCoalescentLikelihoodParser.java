@@ -176,7 +176,8 @@ public class StructuredCoalescentLikelihoodParser extends AbstractXMLObjectParse
                                 popSizes, r, branchRateModel, delegate, subIntervals, useAmbiguities,
                                 dataType, tag, useMAP);
 
-                        MarkovJumpsParserUtils.parseXMLObject(xo, treeModel, likelihood, tag);
+                        MarkovJumpsParserUtils.parseXMLObject(xo, treeModel, likelihood,
+                                likelihood.getRealizedTraitDelegate(), tag);
 
                         return likelihood;
                     } else {

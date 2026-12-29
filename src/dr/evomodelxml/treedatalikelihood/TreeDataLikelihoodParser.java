@@ -47,7 +47,10 @@ import dr.evomodel.treedatalikelihood.discrete.discretetreedataLikelihood.repres
 import dr.evomodel.treedatalikelihood.discrete.discretetreedataLikelihood.representations.RewardsAwarePartialsRepresentation;
 import dr.evomodel.treedatalikelihood.discrete.discretetreedataLikelihood.representations.SpectralRotatedPartialsRepresentation;
 import dr.evomodel.treedatalikelihood.discrete.discretetreedataLikelihood.representations.SpectralStandardPartialsRepresentation;
+import dr.evomodel.treedatalikelihood.preorder.AbstractRealizedDiscreteTraitDelegate;
 import dr.evomodel.treelikelihood.PartialsRescalingScheme;
+import dr.evomodelxml.treedatalikelihood.markovjumps.MarkovJumpsParserUtils;
+import dr.evolution.tree.TreeTraitProvider;
 import dr.inference.model.CompoundLikelihood;
 import dr.inference.model.Likelihood;
 import dr.inference.model.Parameter;
@@ -77,6 +80,14 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
     public static final String DELAY_SCALING = "delayScaling";
     public static final String USE_PREORDER = "usePreOrder";
     public static final String USE_SPECTRAL_REPRESENTATION = "useSpectralRepresentation";
+
+    // Ancestral state reconstruction / Markov jumps, matching the vocabulary of ancestralTreeLikelihood,
+    // markovJumpsTreeLikelihood and structuredCoalescent.
+    public static final String RECONSTRUCTION_TAG_NAME = "stateTagName";
+    public static final String RECONSTRUCTION_TAG = "states";
+    public static final String MAP_RECONSTRUCTION = "useMAP";
+    public static final String COUNTS = "counts";
+    public static final String REWARDS = "rewards";
     public static final String BRANCHRATE_DERIVATIVE = "branchRateDerivative";
     public static final String BRANCHINFINITESIMAL_DERIVATIVE = "branchInfinitesimalDerivative";
     public static final String INITIAL_NUM_CATS = "initialNumCats";
@@ -554,7 +565,7 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
             throw new XMLParseException("TreeDataLikelihood is not currently compatible with TipStateModel (i.e., a sequence error model).");
         }
 
-        return createTreeDataLikelihood(
+        Likelihood treeDataLikelihood = createTreeDataLikelihood(
                 xo.getId(),
                 beagleInstanceCount,
                 patternLists,
@@ -575,6 +586,10 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
                 polyaSiteRateModels,
                 polyaBranchModels,
                 initialNumCats*/);
+
+        parseReconstruction(xo, treeDataLikelihood);
+
+        return treeDataLikelihood;
     }
 
     //************************************************************************
@@ -642,6 +657,106 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
         logger.info(sb.toString());
     }
 
+    /** Every PatternList the XML supplied, whether written flat or inside &lt;partition&gt; elements. */
+    private static List<PatternList> collectPatternLists(XMLObject xo) {
+        List<PatternList> found = new ArrayList<PatternList>();
+        for (int i = 0; i < xo.getChildCount(); i++) {
+            Object child = xo.getChild(i);
+            if (child instanceof PatternList) {
+                found.add((PatternList) child);
+            } else if (child instanceof XMLObject && ((XMLObject) child).getName().equals(PARTITION)) {
+                XMLObject partition = (XMLObject) child;
+                for (int j = 0; j < partition.getChildCount(); j++) {
+                    if (partition.getChild(j) instanceof PatternList) {
+                        found.add((PatternList) partition.getChild(j));
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Wire ancestral state reconstruction, and optionally Markov jumps, onto a TreeDataLikelihood.
+     * Does nothing unless the XML asks for it, so an ordinary treeDataLikelihood pays nothing.
+     * Mirrors what StructuredCoalescentLikelihoodParser does for BASTA.
+     */
+    private static void parseReconstruction(XMLObject xo, Likelihood likelihood) throws XMLParseException {
+
+        final boolean wantsStates = xo.hasAttribute(RECONSTRUCTION_TAG_NAME);
+        final boolean wantsJumps = xo.hasChildNamed(COUNTS) || xo.hasChildNamed(REWARDS);
+
+        if (!wantsStates && !wantsJumps) {
+            return;
+        }
+
+        if (!(likelihood instanceof TreeDataLikelihood)) {
+            throw new XMLParseException("Ancestral state reconstruction needs a single tree data likelihood; " +
+                    "this one was split into several (check instanceCount and the number of partitions).");
+        }
+
+        TreeDataLikelihood treeDataLikelihood = (TreeDataLikelihood) likelihood;
+        DataLikelihoodDelegate delegate = treeDataLikelihood.getDataLikelihoodDelegate();
+
+        if (!(delegate instanceof BeagleDataLikelihoodDelegate)) {
+            throw new XMLParseException("Ancestral state reconstruction is only implemented for the BEAGLE " +
+                    "likelihood delegate, not " + delegate.getClass().getSimpleName() + ".");
+        }
+
+        BeagleDataLikelihoodDelegate beagleDelegate = (BeagleDataLikelihoodDelegate) delegate;
+
+        // Ask the pattern list the XML supplied, not the delegate's internal copy: Patterns built by the
+        // subsetting constructor report areUnique() == true whatever they were built from (the field is
+        // only assigned by the single-argument addPatterns overloads).
+        for (PatternList supplied : collectPatternLists(xo)) {
+            if (supplied.areUnique()) {
+                throw new XMLParseException("Ancestral state reconstruction cannot be used with compressed (unique) patterns.");
+            }
+        }
+
+        // Ghost taxa make BEAGLE skip branches and splice their parents' branches together, so a branch of
+        // the BEAST tree need not have a transition matrix at all (beagleGetTransitionMatrix then returns
+        // BEAGLE_ERROR_OUT_OF_RANGE). usePreOrder already refuses ghosts; reconstruction must too.
+        for (PatternList supplied : collectPatternLists(xo)) {
+            List<String> ghosts = findGhostTaxa(treeDataLikelihood.getTree(), supplied);
+            if (!ghosts.isEmpty()) {
+                throw new XMLParseException("Ancestral state reconstruction cannot be used when the tree has taxa " +
+                        "that are absent from the pattern list (" + ghosts.size() + " such taxa in " +
+                        (supplied.getId() != null ? supplied.getId() : "a partition") + ").");
+            }
+        }
+
+        // With augmented epoch nodes BEAGLE's tree carries extra degree-2 nodes that the BEAST tree does
+        // not, so a branch's matrix buffer no longer corresponds to the branch ProcessSimulation walks.
+        // That would give silently wrong matrices rather than an error, so refuse it outright.
+        if (beagleDelegate.getEvolutionaryProcessDelegate() instanceof EpochEvolutionaryProcessDelegate) {
+            throw new XMLParseException("Ancestral state reconstruction is not implemented for epoch models " +
+                    "with augmented nodes (useAugmentedEpochNodes=\"true\").");
+        }
+
+        final String tag = xo.getAttribute(RECONSTRUCTION_TAG_NAME, RECONSTRUCTION_TAG);
+        final boolean useMAP = xo.getAttribute(MAP_RECONSTRUCTION, false);
+
+        AbstractRealizedDiscreteTraitDelegate traitDelegate = new AbstractRealizedDiscreteTraitDelegate.Fit(
+                tag + AbstractRealizedDiscreteTraitDelegate.NAME_SUFFIX,
+                treeDataLikelihood, beagleDelegate, useMAP);
+
+        TreeTraitProvider simulation = new ProcessSimulation(treeDataLikelihood, traitDelegate);
+        treeDataLikelihood.addTraits(simulation.getTreeTraits());
+
+        if (wantsJumps) {
+            // CompleteHistoryAddOn samples every branch under getSubstitutionModels().get(0), so a
+            // non-homogeneous branch model would be silently wrong rather than throw.
+            if (beagleDelegate.getEvolutionaryProcessDelegate().getSubstitutionModelCount() > 1) {
+                throw new XMLParseException("Markov jumps are only implemented for a homogeneous branch model; " +
+                        "this one has " + beagleDelegate.getEvolutionaryProcessDelegate().getSubstitutionModelCount() +
+                        " substitution models.");
+            }
+            MarkovJumpsParserUtils.parseXMLObject(xo, treeDataLikelihood.getTree(),
+                    beagleDelegate, traitDelegate, tag);
+        }
+    }
+
     public static final XMLSyntaxRule[] rules = {
             AttributeRule.newBooleanRule(USE_AMBIGUITIES, true),
             AttributeRule.newBooleanRule(PREFER_GPU, true),
@@ -649,6 +764,10 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
             AttributeRule.newIntegerRule(INSTANCE_COUNT, true),
             AttributeRule.newBooleanRule(PHYLOGEOFAST, true),
             AttributeRule.newStringRule(PHYLOGEOFAST_REPRESENTATION, true),
+            AttributeRule.newStringRule(RECONSTRUCTION_TAG_NAME, true,
+                    "Reconstruct ancestral states and publish them under this trait name"),
+            AttributeRule.newBooleanRule(MAP_RECONSTRUCTION, true,
+                    "Take the conditional mode at each node instead of drawing from the conditional distribution"),
 
             // really it should be this set of elements or the PARTITION elements
             new OrRule(
@@ -671,7 +790,12 @@ public class TreeDataLikelihoodParser extends AbstractXMLObjectParser {
 
             new ElementRule(BranchRateModel.class, true),
             new ElementRule(Tree.class),
-            new ElementRule(TipStatesModel.class, true)
+            new ElementRule(TipStatesModel.class, true),
+
+            new ElementRule(COUNTS, new XMLSyntaxRule[]{
+                    new ElementRule(Parameter.class, 1, Integer.MAX_VALUE)}, true),
+            new ElementRule(REWARDS, new XMLSyntaxRule[]{
+                    new ElementRule(Parameter.class, 1, Integer.MAX_VALUE)}, true)
     };
 
     public XMLSyntaxRule[] getSyntaxRules() {

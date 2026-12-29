@@ -1,7 +1,7 @@
 package dr.evomodelxml.treedatalikelihood.markovjumps;
 
 import dr.evolution.tree.Tree;
-import dr.evomodel.coalescent.structured.BastaLikelihood;
+import dr.evomodel.treedatalikelihood.DiscreteProcessAlongTree;
 import dr.evomodel.treedatalikelihood.markovjumps.CompleteHistoryAddOn;
 import dr.evomodel.treedatalikelihood.markovjumps.MarkovJumpRewardAddOn;
 import dr.evomodel.treedatalikelihood.preorder.AbstractRealizedDiscreteTraitDelegate;
@@ -31,11 +31,11 @@ public class MarkovJumpsParserUtils {
 
     public static void parseXMLObject(XMLObject xo,
                                       Tree tree,
-                                      BastaLikelihood likelihood,
+                                      DiscreteProcessAlongTree likelihoodDelegate,
+                                      AbstractRealizedDiscreteTraitDelegate traitDelegate,
                                       String tag) throws XMLParseException {
 
-        int stateCount = likelihood.getPatternList().getDataType().getStateCount();
-        AbstractRealizedDiscreteTraitDelegate traitDelegate = likelihood.getRealizedTraitDelegate();
+        int stateCount = traitDelegate.getStateCount();
         CompleteHistoryAddOn completeHistoryAddOn = null;
 
         XMLObject countXo = xo.getChild(COUNTS);
@@ -63,8 +63,8 @@ public class MarkovJumpsParserUtils {
             countParameters.remove(indexOfTotalCounts);
 
             completeHistoryAddOn = new CompleteHistoryAddOn(tag, tree,
-                    likelihood.getEvolutionaryProcessDelegate().getBranchSubstitutionModel().getSubstitutionModels(),
-                    likelihood.getSiteRateModel(), traitDelegate,
+                    likelihoodDelegate.getEvolutionaryProcessDelegate().getBranchSubstitutionModel().getSubstitutionModels(),
+                    likelihoodDelegate.getSiteRateModel(), traitDelegate,
                     MarkovJumpsTraitProvider.ValueScaling.RAW);
 
             traitDelegate.registerAddOn(completeHistoryAddOn);

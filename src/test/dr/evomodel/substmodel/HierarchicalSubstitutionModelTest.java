@@ -39,8 +39,13 @@ import dr.evomodel.tree.TreeModel;
 import dr.inference.model.Parameter;
 import junit.framework.TestCase;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * @author Xiang Ji
@@ -585,5 +590,107 @@ public class HierarchicalSubstitutionModelTest extends TestCase {
 
         swapTips(tree, "G", "C");
         assertTrue("a topology change fires", fired[0] > 0);
+    }
+
+    /**
+     * Stops the thread that sets it at one of its reads of the frequencies or the character tree, and lets a second
+     * thread run there until it ends or waits for a lock.
+     */
+    private static class Stop {
+
+        private Thread first;
+        private Thread second;
+        private int readsBefore;
+
+        void set(int readsBefore, Thread second) {
+            this.first = Thread.currentThread();
+            this.second = second;
+            this.readsBefore = readsBefore;
+        }
+
+        void read() {
+            if (Thread.currentThread() == first && readsBefore-- == 0) {
+                second.start();
+                while (second.getState() == Thread.State.RUNNABLE) {
+                    Thread.yield();
+                }
+            }
+        }
+    }
+
+    private static HierarchicalSubstitutionModel buildWithStop(Parameter rates, Stop stop) throws Exception {
+        Parameter pi = new Parameter.Default(new double[]{0.1, 0.2, 0.3, 0.4});
+        FrequencyModel f = new FrequencyModel(Nucleotides.INSTANCE, pi) {
+            @Override
+            public double getFrequency(int i) {
+                stop.read();
+                return super.getFrequency(i);
+            }
+        };
+        Tree imported = new NewickImporter("((A:1,G:1):1,(C:1,T:1):1);").importTree(null);
+        TreeModel tree = new DefaultTreeModel("characterTree", imported) {
+            @Override
+            public NodeRef getNode(int i) {
+                stop.read();
+                return super.getNode(i);
+            }
+        };
+        return new HierarchicalSubstitutionModel("hierarchical",
+                new HierarchicalSubstitutionModel.HierarchicalRateProvider.Default(rates, tree, f, true));
+    }
+
+    private static double[] join(double[]... arrays) {
+        return Arrays.stream(arrays).flatMapToDouble(Arrays::stream).toArray();
+    }
+
+    private static double[] fill(int length, Consumer<double[]> call) {
+        double[] out = new double[length];
+        call.accept(out);
+        return out;
+    }
+
+    /**
+     * Likelihoods that share one model ask it for its arrays on several threads. After a change of a rate a first
+     * thread is stopped at each of its reads in turn, and a second thread makes its call there. Both must get what a
+     * model with the same rates gives to one thread.
+     */
+    public void testCallsFromTwoThreads() throws Exception {
+        final Map<String, Function<HierarchicalSubstitutionModel, double[]>> calls = new LinkedHashMap<>();
+        calls.put("isValidGenerator", m -> new double[]{m.isValidGenerator() ? 1.0 : 0.0});
+        calls.put("BEAGLE model", m -> join(m.getBeagleModelTriples(), m.getBeagleModelLambdas()));
+        calls.put("eigen decomposition", m -> {
+            EigenDecomposition ed = m.getEigenDecomposition();
+            return join(ed.getEigenVectors(), ed.getInverseEigenVectors(), ed.getEigenValues());
+        });
+        calls.put("generator", m -> fill(S * S, m::getInfinitesimalMatrix));
+        calls.put("P(0.1)", m -> fill(S * S, p -> m.getTransitionProbabilities(0.1, p)));
+        calls.put("P(0.9)", m -> fill(S * S, p -> m.getTransitionProbabilities(0.9, p)));
+        calls.put("bundle", m -> fill(m.getBundleLength(1), b -> m.fillBundle(0.4, new double[]{1.0}, b)));
+        calls.put("clade rates", m -> new double[]{m.getCladeRate(S), m.getCladeRate(S + 1), m.getCladeRate(S + 2)});
+
+        final Parameter rates = new Parameter.Default(new double[]{1.0, 1.0, 1.0});
+        final Stop stop = new Stop();
+        final HierarchicalSubstitutionModel model = buildWithStop(rates, stop);
+        final HierarchicalSubstitutionModel expected = buildWithStop(rates, new Stop());
+        for (String first : calls.keySet()) {
+            for (String second : calls.keySet()) {
+                int read = 0;
+                while (true) {
+                    rates.setParameterValue(read % (S - 1), 2.0 + read);
+                    FutureTask<double[]> task = new FutureTask<>(() -> calls.get(second).apply(model));
+                    Thread thread = new Thread(task);
+                    stop.set(read, thread);
+                    double[] fromFirst = calls.get(first).apply(model);
+                    if (thread.getState() == Thread.State.NEW) {
+                        break;
+                    }
+                    String when = ": " + first + " was stopped at read " + read + " for " + second;
+                    assertTrue("wrong " + second + when, Arrays.equals(calls.get(second).apply(expected), task.get()));
+                    assertTrue("wrong " + first + when, Arrays.equals(calls.get(first).apply(expected), fromFirst));
+                    read++;
+                }
+                assertTrue(first + " reads nothing", read > 0);
+            }
+        }
     }
 }

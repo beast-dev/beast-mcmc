@@ -65,6 +65,8 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     private final int stateCount;
     private final int externalNodeCount;
 
+    // Likelihoods that share this model are evaluated on several threads. So every method that fills arrays of the
+    // model or of its rate provider is synchronized.
     private final double[] probNoEventsOnBranch;
     private final double[] probNoEventsFromRoot;
     private final double[] H;
@@ -206,7 +208,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         return rate(nodeNumber);
     }
 
-    private double rate(int nodeNumber) {
+    private synchronized double rate(int nodeNumber) {
         if (contraction != null && contraction.isCollapsed(nodeNumber)) {
             return 0.0;
         }
@@ -257,7 +259,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         structureKnown = true;
     }
 
-    private void ensureStructure() {
+    private synchronized void ensureStructure() {
         if (!structureKnown) {
             buildStructure();
         }
@@ -344,7 +346,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     }
 
     @Override
-    public void getTransitionProbabilities(double distance, double[] matrix) {
+    public synchronized void getTransitionProbabilities(double distance, double[] matrix) {
         ensureStructure();
         getCachedValues(distance);
 
@@ -459,7 +461,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         }
     }
 
-    public void fillBundleBlock(double distance, double[] out, int offset) {
+    public synchronized void fillBundleBlock(double distance, double[] out, int offset) {
         ensureStructure();
         getCachedValues(distance);
         final int internalCount = stateCount - 1;
@@ -511,7 +513,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         return getInvalidGeneratorDescription() == null;
     }
 
-    public String getInvalidGeneratorDescription() {
+    public synchronized String getInvalidGeneratorDescription() {
         computePi();
         final double[] sigma = new double[tree.getNodeCount()];
         final double[] scale = new double[tree.getNodeCount()];
@@ -568,7 +570,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         }
     }
 
-    private void computeBeagleModel() {
+    private synchronized void computeBeagleModel() {
         if (beagleModelKnown) {
             return;
         }
@@ -613,7 +615,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     }
 
     @Override
-    public EigenDecomposition getEigenDecomposition() {
+    public synchronized EigenDecomposition getEigenDecomposition() {
         if (!eigenDecompositionKnown) {
             eigenDecomposition = eigenSystemType.getEigenDecomposition(this);
             eigenDecompositionKnown = true;
@@ -708,7 +710,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     }
 
     @Override
-    public void getInfinitesimalMatrix(double[] matrix) {
+    public synchronized void getInfinitesimalMatrix(double[] matrix) {
         final double[] sigma = getCumulativeRates(true);
         for (int i = 0; i < stateCount; i++) {
             final int nodeI = nodeOfState[i];

@@ -52,6 +52,13 @@ public class JumpPresenceProbabilityTest extends MathTestCase {
     private static final double PI1 = 0.75;
 
     private JumpPresenceProbability jumpPresence;
+    private TreeModel treeModel;
+    private SimpleSiteList patterns;
+    private ComplexSubstitutionModel substitutionModel;
+    private FrequencyModel rootFrequencies;
+    private BranchRateModel branchRateModel;
+    private GammaSiteRateModel siteRateModel;
+
     private double a;           // normalized q_01
     private double b;           // normalized q_10
     private double beta1;       // tip t1, observed in state 0
@@ -63,14 +70,14 @@ public class JumpPresenceProbabilityTest extends MathTestCase {
         GeneralDataType dataType = new GeneralDataType(new String[]{"A", "B"});
 
         Tree tree = new NewickImporter("(t1:" + T1 + ",t2:" + T2 + ");").importTree(null);
-        TreeModel treeModel = new DefaultTreeModel("treeModel", tree);
+        treeModel = new DefaultTreeModel("treeModel", tree);
 
         Taxa taxa = new Taxa();
         for (int i = 0; i < treeModel.getExternalNodeCount(); ++i) {
             taxa.addTaxon(treeModel.getNodeTaxon(treeModel.getExternalNode(i)));
         }
 
-        SimpleSiteList patterns = new SimpleSiteList(dataType, taxa);
+        patterns = new SimpleSiteList(dataType, taxa);
         int[] pattern = new int[taxa.getTaxonCount()];
         for (int i = 0; i < taxa.getTaxonCount(); ++i) {
             pattern[i] = taxa.getTaxon(i).getId().equals("t1") ? 0 : 1;     // t1 is A, t2 is B
@@ -82,17 +89,17 @@ public class JumpPresenceProbabilityTest extends MathTestCase {
         Parameter rates = new Parameter.Default(new double[]{1.0, 3.0});
         FrequencyModel modelFrequencies =
                 new FrequencyModel(dataType, new Parameter.Default(new double[]{0.5, 0.5}));
-        ComplexSubstitutionModel substitutionModel =
+        substitutionModel =
                 new ComplexSubstitutionModel("model", dataType, modelFrequencies, rates);
 
-        FrequencyModel rootFrequencies =
+        rootFrequencies =
                 new FrequencyModel(dataType, new Parameter.Default(new double[]{PI0, PI1}));
-        BranchRateModel branchRateModel = new StrictClockBranchRates(new Parameter.Default(1, CLOCK));
-        GammaSiteRateModel siteRateModel = new GammaSiteRateModel("siteModel");
+        branchRateModel = new StrictClockBranchRates(new Parameter.Default(1, CLOCK));
+        siteRateModel = new GammaSiteRateModel("siteModel");
         siteRateModel.setSubstitutionModel(substitutionModel);
 
         jumpPresence = new JumpPresenceProbability("jp", treeModel, patterns, substitutionModel,
-                rootFrequencies, branchRateModel, siteRateModel, 0, true);
+                rootFrequencies, branchRateModel, siteRateModel, 0, true, null, 0);
 
         // Read the generator and the site rate back rather than reconstructing them, so that the test pins
         // the killed-process identity and the pruning and not the normalization convention.
@@ -217,6 +224,31 @@ public class JumpPresenceProbabilityTest extends MathTestCase {
      * preserve the all-ones vector and every unconditional probability would be identically zero.  They are
      * not, and the conditional probability for a transition the data demand is not one either.
      */
+    /**
+     * The shortlist ranks by a derivative of the likelihood OF THE DATA, so it needs a gradient and has
+     * nothing to offer the unconditional column.  Both are constructor-time errors rather than silently
+     * degraded output.
+     */
+    public void testShortlistGuards() {
+
+        try {
+            new JumpPresenceProbability("jp", treeModel, patterns, substitutionModel,
+                    rootFrequencies, branchRateModel, siteRateModel, 0, false, null, 1);
+            fail("a shortlist with no gradient should be rejected");
+        } catch (IllegalArgumentException expected) {
+            // the message names the gradient
+            assertTrue(expected.getMessage(), expected.getMessage().contains("gradient"));
+        }
+
+        try {
+            new JumpPresenceProbability("jp", treeModel, patterns, substitutionModel,
+                    rootFrequencies, branchRateModel, siteRateModel, 0, true, null, 1);
+            fail("a shortlist alongside reportUnconditional should be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("gradient"));
+        }
+    }
+
     public void testDiagonalIsNotRepaired() {
         double[] values = values();
         assertTrue("unconditional probabilities collapsed to zero: the sub-generator was made proper",

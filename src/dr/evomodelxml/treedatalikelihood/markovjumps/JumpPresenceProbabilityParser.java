@@ -16,6 +16,7 @@ import dr.evomodel.substmodel.SubstitutionModel;
 import dr.evomodel.treedatalikelihood.BeagleDataLikelihoodDelegate;
 import dr.evomodel.treedatalikelihood.DataLikelihoodDelegate;
 import dr.evomodel.treedatalikelihood.TreeDataLikelihood;
+import dr.evomodel.treedatalikelihood.discrete.AbstractLogAdditiveSubstitutionModelGradient;
 import dr.evomodel.treedatalikelihood.markovjumps.JumpPresenceProbability;
 import dr.xml.AbstractXMLObjectParser;
 import dr.xml.AttributeRule;
@@ -29,6 +30,7 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
     private static final String PARSER_NAME = "jumpPresenceProbability";
     private static final String TAG = "tag";
     private static final String REPORT_UNCONDITIONAL = "reportUnconditional";
+    private static final String SHORTLIST = "shortlist";
 
     @Override
     public Object parseXMLObject(XMLObject xo) throws XMLParseException {
@@ -56,6 +58,16 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
 
         String tag = xo.getAttribute(TAG, treeDataLikelihood.getId());
         boolean reportUnconditional = xo.getAttribute(REPORT_UNCONDITIONAL, false);
+        int shortlist = xo.getAttribute(SHORTLIST, 0);
+
+        AbstractLogAdditiveSubstitutionModelGradient gradient =
+                (AbstractLogAdditiveSubstitutionModelGradient)
+                        xo.getChild(AbstractLogAdditiveSubstitutionModelGradient.class);
+        if (shortlist > 0 && gradient == null) {
+            throw new XMLParseException(PARSER_NAME + " with " + SHORTLIST
+                    + " needs a gradient child to rank the pairs by, for example a ctmcRateGradient over the "
+                    + "same substitution model");
+        }
 
         try {
             return new JumpPresenceProbability(tag,
@@ -66,7 +78,9 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
                     treeDataLikelihood.getBranchRateModel(),
                     beagleDelegate.getSiteRateModel(),
                     0,
-                    reportUnconditional);
+                    reportUnconditional,
+                    gradient,
+                    shortlist);
         } catch (IllegalArgumentException e) {
             throw new XMLParseException(e.getMessage());
         }
@@ -82,7 +96,16 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
             AttributeRule.newBooleanRule(REPORT_UNCONDITIONAL, true,
                     "Also report the probability with the data removed, i.e. P(N_ij >= 1 | Theta); averaged " +
                             "over a chain run under the prior this is the prior-predictive probability"),
+            AttributeRule.newIntegerRule(SHORTLIST, true,
+                    "Compute only this many pairs exactly, choosing them by a first-order gradient screen, " +
+                            "and report the screen's own value for the rest; omit it to compute every pair " +
+                            "exactly.  Set it to roughly four times the number of pairs that will be " +
+                            "reported: the screen ranks well but not perfectly, so pairs near the " +
+                            "boundary can carry real absolute error"),
             new ElementRule(TreeDataLikelihood.class, "The tree likelihood whose substitution process is used"),
+            new ElementRule(AbstractLogAdditiveSubstitutionModelGradient.class,
+                    "A gradient over the same substitution model, used only to rank the pairs when "
+                            + SHORTLIST + " is set", 0, 1),
     };
 
     @Override

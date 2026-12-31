@@ -302,6 +302,21 @@ public abstract class AbstractLogAdditiveSubstitutionModelGradient implements
         return gradient;
     }
 
+    /**
+     * The raw cross-product accumulation, d logL / d Q_ab for every entry of the normalized generator, from a
+     * single pre- plus post-order traversal.  getGradientLogDensity turns this into a gradient with respect to
+     * a parameter by the chain rule, which for a proper generator pairs entry (i,j) with the diagonal repair
+     * (i,i) and, under normalization, with the normalizer's own derivative.  A caller that perturbs one
+     * off-diagonal entry alone, holding the diagonal fixed, wants the unpaired entry instead, so the array is
+     * exposed as it stands rather than through processSingleGradientDimension.
+     */
+    public double[] getCrossProducts() {
+        crossProductTraitContext.prepareEvaluation();
+        double[] crossProducts = (double[]) treeTraitProvider.getTrait(tree, null);
+        accumulateAcrossSubstitutionModelInstances(crossProducts);
+        return crossProducts;
+    }
+
     double correction(int i, int j, double[] crossProducts) {
         return mode.computeCorrection(i, j, crossProducts, stateCount, correctionTermCache);
     }

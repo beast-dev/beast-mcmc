@@ -158,7 +158,7 @@ jobs:
             - name: Check generated files
               run: ls -R
             - name: Upload checkpoint file
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: checkpoint_short
                   path: ./*.chkpt
@@ -196,7 +196,7 @@ jobs:
             - name: Rebuild project
               run: ant dist
             - name: Download checkpoint file
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: checkpoint_short
             - name: Check downloaded files

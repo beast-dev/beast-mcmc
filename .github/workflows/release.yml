@@ -97,7 +97,7 @@ jobs:
             -Dextra_release_tag="${{ steps.parse-tag.outputs.extra_tag }}"
 
       - name: Upload JAR artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beast-jars
           path: build/dist/
@@ -129,7 +129,7 @@ jobs:
 
       # Restore the JARs built in job 1
       - name: Download JAR artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: beast-jars
           path: build/dist/
@@ -600,13 +600,13 @@ jobs:
 
       # ── Upload platform artifacts ──────────────────────────────
       - name: Upload Mac DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beast-mac
           path: "release/BEAST_X_v*.dmg"
 
       - name: Upload Linux TGZ
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beast-linux
           path: release/BEAST_X_v*.tgz
@@ -646,7 +646,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Download JAR artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: beast-jars
           path: build/dist/
@@ -736,7 +736,7 @@ jobs:
             "BEAST X v${VERSION}${EXTRA_TAG}/"
 
       - name: Upload Windows ZIP
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: beast-windows
           path: "release/BEAST_X_v*.zip"
@@ -758,19 +758,19 @@ jobs:
 
     steps:
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: beast-mac
           path: release-files/
           merge-multiple: true
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: beast-windows
           path: release-files/
           merge-multiple: true
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: beast-linux
           path: release-files/
@@ -780,7 +780,7 @@ jobs:
         run: ls -lh release-files/
 
       - name: Create GitHub Release (draft)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: "BEAST X v${{ needs.build-jars.outputs.version }}${{ needs.build-jars.outputs.extra_tag }}"
           draft: true

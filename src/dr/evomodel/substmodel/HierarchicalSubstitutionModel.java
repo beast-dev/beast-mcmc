@@ -72,7 +72,8 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     private final double[] H;
     private final double[] pi;
     private final double[] HSums;
-    private final int[] MRCAs;
+    private int[] MRCAs;
+    private boolean pairsKnown = false;
     private final int[] stateOfNode;
     private final int[] nodeOfState;
     private final List<Integer>[] descendantTips;
@@ -157,7 +158,6 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         this.H = new double[tree.getNodeCount()];
         this.HSums = new double[tree.getNodeCount()];
         this.pi = new double[tree.getNodeCount()];
-        this.MRCAs = new int[stateCount * (stateCount - 1) / 2];
 
         this.stateOfNode = new int[externalNodeCount];
         this.nodeOfState = new int[stateCount];
@@ -208,6 +208,17 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         return rate(nodeNumber);
     }
 
+    private double[] ratesByNode() {
+        final double[] rates = new double[tree.getNodeCount()];
+        final double[] ranked = new double[internalNodeOfBundleRank.length];
+        hierarchicalRates.getRates(tree, internalNodeOfBundleRank, ranked, 0);
+        for (int rank = 0; rank < ranked.length; rank++) {
+            final int nodeNumber = internalNodeOfBundleRank[rank];
+            rates[nodeNumber] = contraction != null && contraction.isCollapsed(nodeNumber) ? 0.0 : ranked[rank];
+        }
+        return rates;
+    }
+
     private synchronized double rate(int nodeNumber) {
         if (contraction != null && contraction.isCollapsed(nodeNumber)) {
             return 0.0;
@@ -244,7 +255,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         Collections.reverse(reversedOrder);
         preOrderTraversal = reversedOrder;
 
-        getMRCAs();
+        pairsKnown = false;
 
         int rank = 0;
         for (int nodeNumber : postOrderTraversal) {
@@ -347,7 +358,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
 
     @Override
     public synchronized void getTransitionProbabilities(double distance, double[] matrix) {
-        ensureStructure();
+        ensurePairs();
         getCachedValues(distance);
 
         for (int i = 0; i < preOrderTraversal.size(); i++) {
@@ -385,6 +396,17 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
             postOrderTraversalNode(tree, tree.getChild(node, i), order);
         }
         order.add(node.getNumber());
+    }
+
+    private void ensurePairs() {
+        ensureStructure();
+        if (!pairsKnown) {
+            if (MRCAs == null) {
+                MRCAs = new int[Math.toIntExact((long) stateCount * (stateCount - 1) / 2)];
+            }
+            getMRCAs();
+            pairsKnown = true;
+        }
     }
 
     private void getMRCAs() {
@@ -517,12 +539,13 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         computePi();
         final double[] sigma = new double[tree.getNodeCount()];
         final double[] scale = new double[tree.getNodeCount()];
+        final double[] rates = ratesByNode();
         for (int nodeNumber : preOrderTraversal) {
             final NodeRef node = tree.getNode(nodeNumber);
             if (tree.isExternal(node)) {
                 continue;
             }
-            final double term = rate(nodeNumber) / pi[nodeNumber];
+            final double term = rates[nodeNumber] / pi[nodeNumber];
             final NodeRef parent = tree.getParent(node);
             sigma[nodeNumber] = (parent == null ? 0.0 : sigma[parent.getNumber()]) + term;
             scale[nodeNumber] = (parent == null ? 0.0 : scale[parent.getNumber()]) + Math.abs(term);
@@ -588,13 +611,21 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         beagleModelLambdas[0] = BUNDLE_VERSION * BUNDLE_VERSION_SHIFT + internalCount;
         if (contraction != null) {
             final int[] sources = contraction.getLambdaSource();
+            final int[] kept = new int[internalCount];
+            int count = 0;
             for (int rank = 0; rank < internalCount; rank++) {
-                beagleModelLambdas[1 + rank] = sources[rank] >= 0 ? rate(sources[rank]) : 0.0;
+                if (sources[rank] >= 0) {
+                    kept[count++] = sources[rank];
+                }
+            }
+            final double[] rates = new double[count];
+            hierarchicalRates.getRates(tree, Arrays.copyOf(kept, count), rates, 0);
+            count = 0;
+            for (int rank = 0; rank < internalCount; rank++) {
+                beagleModelLambdas[1 + rank] = sources[rank] >= 0 ? rates[count++] : 0.0;
             }
         } else {
-            for (int rank = 0; rank < internalCount; rank++) {
-                beagleModelLambdas[1 + rank] = hierarchicalRates.getRate(tree, internalNodeOfBundleRank[rank]);
-            }
+            hierarchicalRates.getRates(tree, internalNodeOfBundleRank, beagleModelLambdas, 1);
         }
         beagleModelKnown = true;
     }
@@ -602,12 +633,13 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     private double[] getCumulativeRates(boolean divideByPi) {
         computePi();
         final double[] cumulative = new double[tree.getNodeCount()];
+        final double[] rates = ratesByNode();
         for (int i = 0; i < preOrderTraversal.size(); i++) {
             NodeRef node = tree.getNode(preOrderTraversal.get(i));
             if (tree.isExternal(node)) {
                 continue;
             }
-            final double rate = rate(node.getNumber());
+            final double rate = rates[node.getNumber()];
             final double term = divideByPi ? rate / pi[node.getNumber()] : rate;
             cumulative[node.getNumber()] = tree.isRoot(node) ? term : cumulative[tree.getParent(node).getNumber()] + term;
         }
@@ -658,6 +690,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
     }
 
     private EigenDecomposition computeAnalyticalEigenDecomposition() {
+        ensurePairs();
         final double[] cumulativeRates = getCumulativeRates(false);
         final double[] evec = new double[stateCount * stateCount];
         final double[] ievc = new double[stateCount * stateCount];
@@ -711,6 +744,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
 
     @Override
     public synchronized void getInfinitesimalMatrix(double[] matrix) {
+        ensurePairs();
         final double[] sigma = getCumulativeRates(true);
         for (int i = 0; i < stateCount; i++) {
             final int nodeI = nodeOfState[i];
@@ -1010,6 +1044,13 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
 
     public interface HierarchicalRateProvider {
         double getRate(TreeModel tree, int node);
+
+        /** The rates of several nodes at once. */
+        default void getRates(TreeModel tree, int[] nodes, double[] out, int offset) {
+            for (int i = 0; i < nodes.length; i++) {
+                out[offset + i] = getRate(tree, nodes[i]);
+            }
+        }
         TreeModel getTreeModel();
         void addToModelListener(AbstractModel listener);
 
@@ -1043,7 +1084,10 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
             private final int tips;
             private final int[] parentRate;
             private final int[][] childRates;
-            private final int[][] cladeStates;
+            private final int[] cladeStates;
+            private final int[] cladeStart;
+            private final int[] cladeEnd;
+            private int[] stateOfTip;
             private boolean structureKnown = false;
             private final double[] lastRates;
             private final double[] lastFrequencies;
@@ -1096,7 +1140,9 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                 if (frequency != null) {
                     this.parentRate = new int[internal];
                     this.childRates = new int[internal][];
-                    this.cladeStates = new int[internal][];
+                    this.cladeStates = new int[tips];
+                    this.cladeStart = new int[internal];
+                    this.cladeEnd = new int[internal];
                     this.lastRates = new double[internal];
                     this.lastFrequencies = new double[frequency.getDataType().getStateCount()];
                     final ModelListener listener = new ModelListener() {
@@ -1116,6 +1162,8 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                     this.parentRate = null;
                     this.childRates = null;
                     this.cladeStates = null;
+                    this.cladeStart = null;
+                    this.cladeEnd = null;
                     this.lastRates = null;
                     this.lastFrequencies = null;
                 }
@@ -1165,13 +1213,14 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                     for (int c = 0; c < children.size(); c++) {
                         childRates[i][c] = children.get(c);
                     }
-                    final List<Integer> states = new ArrayList<>();
-                    collectStates(tree, node, frequency.getDataType(), states);
-                    cladeStates[i] = new int[states.size()];
-                    for (int k = 0; k < states.size(); k++) {
-                        cladeStates[i][k] = states.get(k);
+                }
+                if (stateOfTip == null) {
+                    stateOfTip = new int[tips];
+                    for (int i = 0; i < tips; i++) {
+                        stateOfTip[i] = AbstractHierarchicalRateProvider.stateOfCode(frequency.getDataType(), tree.getTaxonId(i));
                     }
                 }
+                collectStates(tree.getRoot(), 0);
                 structureKnown = true;
                 normalization = Double.NaN;
             }
@@ -1187,8 +1236,8 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
 
                 private double cladeFrequency(int i) {
                     double sum = 0.0;
-                    for (int state : cladeStates[i]) {
-                        sum += frequency.getFrequency(state);
+                    for (int k = cladeStart[i]; k < cladeEnd[i]; k++) {
+                        sum += frequency.getFrequency(cladeStates[k]);
                     }
                     return sum;
                 }
@@ -1231,14 +1280,18 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                 }
             }
 
-            private static void collectStates(TreeModel tree, NodeRef node, DataType dataType, List<Integer> states) {
+            private int collectStates(NodeRef node, int from) {
                 if (tree.isExternal(node)) {
-                    states.add(AbstractHierarchicalRateProvider.stateOfCode(dataType, tree.getTaxonId(node.getNumber())));
-                } else {
-                    for (int i = 0; i < tree.getChildCount(node); i++) {
-                        collectStates(tree, tree.getChild(node, i), dataType, states);
-                    }
+                    cladeStates[from] = stateOfTip[node.getNumber()];
+                    return from + 1;
                 }
+                int to = from;
+                for (int i = 0; i < tree.getChildCount(node); i++) {
+                    to = collectStates(tree.getChild(node, i), to);
+                }
+                cladeStart[node.getNumber() - tips] = from;
+                cladeEnd[node.getNumber() - tips] = to;
+                return to;
             }
 
             public boolean isNormalised() {
@@ -1278,9 +1331,10 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                     normalization = mu;
                 } else if (changed) {
                     double mu = 0.0;
-                    for (int i = 0; i < cladeStates.length; i++) {
+                    for (int i = 0; i < cladeStart.length; i++) {
                         double piClade = 0.0, sumSquares = 0.0;
-                        for (int state : cladeStates[i]) {
+                        for (int k = cladeStart[i]; k < cladeEnd[i]; k++) {
+                            final int state = cladeStates[k];
                             piClade += lastFrequencies[state];
                             sumSquares += lastFrequencies[state] * lastFrequencies[state];
                         }
@@ -1298,6 +1352,19 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
                 }
                 final double rate = hierarchicalPoissonRates.getNodeValue(tree, tree.getNode(node));
                 return normalised ? rate / getNormalization() : rate;
+            }
+
+            @Override
+            public void getRates(TreeModel tree, int[] nodes, double[] out, int offset) {
+                final double scale = normalised ? getNormalization() : 1.0;
+                for (int i = 0; i < nodes.length; i++) {
+                    if (contraction != null && contraction.isCollapsed(nodes[i])) {
+                        out[offset + i] = 0.0;
+                    } else {
+                        final double rate = hierarchicalPoissonRates.getNodeValue(tree, tree.getNode(nodes[i]));
+                        out[offset + i] = normalised ? rate / scale : rate;
+                    }
+                }
             }
 
             @Override

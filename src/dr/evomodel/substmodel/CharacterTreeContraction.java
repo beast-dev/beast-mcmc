@@ -39,11 +39,13 @@ import dr.inference.model.Parameter;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
 
@@ -370,17 +372,14 @@ public final class CharacterTreeContraction {
         contractedInternalCount++;
         final List<Integer> kids = contractedChildren(nodeNumber);
         logResolutionCount += logDoubleFactorialOfOddChildren(kids.size());
-        final List<Resolved> pieces = new ArrayList<Resolved>();
+        final PriorityQueue<Resolved> pieces = new PriorityQueue<Resolved>(kids.size(), LIGHTEST_FIRST);
         for (int kid : kids) {
             pieces.add(resolve(kid));
         }
         while (pieces.size() > 2) {
-            Collections.sort(pieces, LIGHTEST_FIRST);
-            final Resolved a = pieces.remove(0);
-            final Resolved b = pieces.remove(0);
-            pieces.add(new Resolved(a, b, -1));
+            pieces.add(new Resolved(pieces.poll(), pieces.poll(), -1));
         }
-        return new Resolved(pieces.get(0), pieces.get(1), nodeNumber);
+        return new Resolved(pieces.poll(), pieces.poll(), nodeNumber);
     }
 
     private int emit(Resolved r) {
@@ -462,17 +461,80 @@ public final class CharacterTreeContraction {
         }
     }
 
+    /**
+     * The states below a node, held as its child clades. Tips numbered depth first in the skeleton make every clade of
+     * the skeleton a range [start, end), so two of them hold the same states exactly when their ranges are equal.
+     */
+    private static final class Clade {
+        final Clade[] children;
+        final int state, size;
+        int start = -1, end;
+
+        Clade(int state) {
+            this.children = null;
+            this.state = state;
+            this.size = 1;
+        }
+
+        Clade(Clade... children) {
+            this.children = children;
+            this.state = -1;
+            int n = 0;
+            for (Clade child : children) {
+                n += child.size;
+            }
+            this.size = n;
+        }
+
+        void locate(int[] positionOfState) {
+            if (start >= 0) {
+                return;
+            }
+            if (children == null) {
+                start = positionOfState[state];
+                end = start + 1;
+                return;
+            }
+            int from = Integer.MAX_VALUE, to = 0;
+            for (Clade child : children) {
+                child.locate(positionOfState);
+                from = Math.min(from, child.start);
+                to = Math.max(to, child.end);
+            }
+            if (to - from != size) {
+                throw new IllegalStateException("a clade of the Newick is not in the resolved character tree");
+            }
+            start = from;
+            end = to;
+        }
+
+        long key() {
+            return key(start, end);
+        }
+
+        static long key(int start, int end) {
+            return ((long) start << 32) | end;
+        }
+    }
+
     private static final class Piece {
         final String newick;
-        final BitSet clade;
+        final Clade clade;
         final int min;
 
-        Piece(String newick, BitSet clade, int min) {
+        Piece(String newick, Clade clade, int min) {
             this.newick = newick;
             this.clade = clade;
             this.min = min;
         }
     }
+
+    private static final Comparator<Piece> LIGHTEST_PIECE_FIRST = new Comparator<Piece>() {
+        public int compare(Piece a, Piece b) {
+            return a.clade.size != b.clade.size ? Integer.compare(a.clade.size, b.clade.size)
+                    : Integer.compare(a.min, b.min);
+        }
+    };
 
     /**
      * Builds the binary skeleton of a possibly multifurcating Newick. Binary nodes keep the Newick's order, so a
@@ -487,8 +549,8 @@ public final class CharacterTreeContraction {
         } catch (Exception e) {
             throw new IllegalArgumentException("cannot read the character tree " + newick + ": " + e.getMessage());
         }
-        final List<BitSet> inserted = new ArrayList<BitSet>();
-        final List<BitSet> postOrder = new ArrayList<BitSet>();
+        final List<Clade> inserted = new ArrayList<Clade>();
+        final List<Clade> postOrder = new ArrayList<Clade>();
         final Piece root = resolve(imported, imported.getRoot(), dataType, inserted, random, postOrder);
         final DefaultTreeModel skeleton;
         if (inserted.isEmpty()) {
@@ -501,18 +563,33 @@ public final class CharacterTreeContraction {
             }
             AbstractHierarchicalRateProvider.setUnitBranchLengths(skeleton);
         }
-        final Set<BitSet> insertedSet = new HashSet<BitSet>(inserted);
         final boolean[] collapsed = new boolean[skeleton.getNodeCount()];
-        final BitSet[] clades = new BitSet[skeleton.getNodeCount()];
-        cladesOf(skeleton, skeleton.getRoot(), dataType, clades);
+        final int[] positionOfState = new int[dataType.getStateCount()];
+        Arrays.fill(positionOfState, -1);
+        final long[] keys = new long[skeleton.getNodeCount()];
+        numberTips(skeleton, skeleton.getRoot(), dataType, 0, positionOfState, keys);
+        final Set<Long> insertedKeys = new HashSet<Long>();
+        for (Clade clade : inserted) {
+            clade.locate(positionOfState);
+            insertedKeys.add(clade.key());
+        }
+        final Map<Long, Integer> slotOfKey = new HashMap<Long, Integer>();
+        for (int k = 0; k < postOrder.size(); k++) {
+            final Clade clade = postOrder.get(k);
+            clade.locate(positionOfState);
+            if (!slotOfKey.containsKey(clade.key())) {
+                slotOfKey.put(clade.key(), k);
+            }
+        }
         final int tips = skeleton.getExternalNodeCount();
         final int[] slotOfInternal = new int[skeleton.getInternalNodeCount()];
         for (int i = tips; i < skeleton.getNodeCount(); i++) {
-            collapsed[i] = insertedSet.contains(clades[i]);
-            slotOfInternal[i - tips] = collapsed[i] ? -1 : postOrder.indexOf(clades[i]);
-            if (!collapsed[i] && slotOfInternal[i - tips] < 0) {
-                throw new IllegalStateException("clade " + clades[i] + " of the skeleton is not in the Newick");
+            collapsed[i] = insertedKeys.contains(keys[i]);
+            final Integer slot = collapsed[i] ? Integer.valueOf(-1) : slotOfKey.get(keys[i]);
+            if (slot == null) {
+                throw new IllegalStateException("the clade of node " + i + " of the skeleton is not in the Newick");
             }
+            slotOfInternal[i - tips] = slot;
         }
         return new Built(skeleton, collapsed, slotOfInternal, postOrder.size());
     }
@@ -529,17 +606,23 @@ public final class CharacterTreeContraction {
         return sb.append(");").toString();
     }
 
-    private static BitSet cladesOf(Tree tree, NodeRef node, DataType dataType, BitSet[] clades) {
-        final BitSet set = new BitSet();
+    private static int numberTips(Tree tree, NodeRef node, DataType dataType, int from, int[] positionOfState,
+                                  long[] keys) {
+        int to = from;
         if (tree.isExternal(node)) {
-            set.set(AbstractHierarchicalRateProvider.stateOfCode(dataType, tree.getTaxonId(node.getNumber())));
+            final String id = tree.getTaxonId(node.getNumber());
+            final int state = AbstractHierarchicalRateProvider.stateOfCode(dataType, id);
+            if (positionOfState[state] >= 0) {
+                throw new IllegalArgumentException("state " + id + " is at more than one tip of the character tree");
+            }
+            positionOfState[state] = to++;
         } else {
             for (int c = 0; c < tree.getChildCount(node); c++) {
-                set.or(cladesOf(tree, tree.getChild(node, c), dataType, clades));
+                to = numberTips(tree, tree.getChild(node, c), dataType, to, positionOfState, keys);
             }
         }
-        clades[node.getNumber()] = set;
-        return set;
+        keys[node.getNumber()] = Clade.key(from, to);
+        return to;
     }
 
     public static boolean isMultifurcating(String newick) {
@@ -557,8 +640,8 @@ public final class CharacterTreeContraction {
         return false;
     }
 
-    private static Piece resolve(Tree tree, NodeRef node, DataType dataType, List<BitSet> inserted, Random random,
-                                 List<BitSet> postOrder) {
+    private static Piece resolve(Tree tree, NodeRef node, DataType dataType, List<Clade> inserted, Random random,
+                                 List<Clade> postOrder) {
         if (tree.isExternal(node)) {
             final String id = tree.getTaxonId(node.getNumber());
             final int state = AbstractHierarchicalRateProvider.stateOfCode(dataType, id);
@@ -566,9 +649,7 @@ public final class CharacterTreeContraction {
                 throw new IllegalArgumentException("character tree tip " + id + " is not a state of "
                         + dataType.getDescription());
             }
-            final BitSet set = new BitSet();
-            set.set(state);
-            return new Piece(id.matches("[A-Za-z0-9_.\\-]+") ? id : "'" + id + "'", set, state);
+            return new Piece(id.matches("[A-Za-z0-9_.\\-]+") ? id : "'" + id + "'", new Clade(state), state);
         }
         final List<Piece> kids = new ArrayList<Piece>();
         for (int c = 0; c < tree.getChildCount(node); c++) {
@@ -577,31 +658,25 @@ public final class CharacterTreeContraction {
         if (kids.size() == 1) {
             return kids.get(0);
         }
-        final BitSet clade = new BitSet();
-        for (Piece kid : kids) {
-            clade.or(kid.clade);
+        final Clade[] children = new Clade[kids.size()];
+        for (int k = 0; k < children.length; k++) {
+            children[k] = kids.get(k).clade;
         }
-        postOrder.add(clade);
+        postOrder.add(new Clade(children));
         if (kids.size() == 2) {
             return join(kids.get(0), kids.get(1));
         }
-        final List<Piece> pool = new ArrayList<Piece>(kids);
         if (random == null) {
-            while (pool.size() > 2) {
-                Collections.sort(pool, new Comparator<Piece>() {
-                    public int compare(Piece a, Piece b) {
-                        final int sa = a.clade.cardinality(), sb = b.clade.cardinality();
-                        return sa != sb ? Integer.compare(sa, sb) : Integer.compare(a.min, b.min);
-                    }
-                });
-                final Piece a = pool.remove(0);
-                final Piece b = pool.remove(0);
-                final Piece joined = a.min < b.min ? join(a, b) : join(b, a);
+            final PriorityQueue<Piece> queue = new PriorityQueue<Piece>(kids.size(), LIGHTEST_PIECE_FIRST);
+            queue.addAll(kids);
+            while (queue.size() > 2) {
+                final Piece joined = joinOrdered(queue.poll(), queue.poll());
                 inserted.add(joined.clade);
-                pool.add(joined);
+                queue.add(joined);
             }
-            return pool.get(0).min < pool.get(1).min ? join(pool.get(0), pool.get(1)) : join(pool.get(1), pool.get(0));
+            return joinOrdered(queue.poll(), queue.poll());
         }
+        final List<Piece> pool = new ArrayList<Piece>(kids);
         while (pool.size() > 2) {
             final Piece a = pool.remove(random.nextInt(pool.size()));
             final Piece b = pool.remove(random.nextInt(pool.size()));
@@ -612,9 +687,11 @@ public final class CharacterTreeContraction {
         return join(pool.get(0), pool.get(1));
     }
 
+    private static Piece joinOrdered(Piece a, Piece b) {
+        return a.min < b.min ? join(a, b) : join(b, a);
+    }
+
     private static Piece join(Piece a, Piece b) {
-        final BitSet set = (BitSet) a.clade.clone();
-        set.or(b.clade);
-        return new Piece("(" + a.newick + ":1," + b.newick + ":1)", set, Math.min(a.min, b.min));
+        return new Piece("(" + a.newick + ":1," + b.newick + ":1)", new Clade(a.clade, b.clade), Math.min(a.min, b.min));
     }
 }

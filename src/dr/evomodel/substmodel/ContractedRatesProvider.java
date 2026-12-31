@@ -172,6 +172,15 @@ public class ContractedRatesProvider extends AbstractModel implements Hierarchic
     }
 
     @Override
+    public void getRates(TreeModel tree, int[] nodes, double[] out, int offset) {
+        final double scale = getNormalization();
+        for (int i = 0; i < nodes.length; i++) {
+            out[offset + i] = contraction.isCollapsed(nodes[i]) ? 0.0 :
+                    rates.getParameterValue(slotOfInternal[nodes[i] - tips]) / scale;
+        }
+    }
+
+    @Override
     public TreeModel getTreeModel() {
         return skeleton;
     }

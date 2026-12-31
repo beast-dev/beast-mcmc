@@ -310,6 +310,14 @@ public abstract class AbstractLogAdditiveSubstitutionModelGradient implements
      * off-diagonal entry alone, holding the diagonal fixed, wants the unpaired entry instead, so the array is
      * exposed as it stands rather than through processSingleGradientDimension.
      */
+    /**
+     * The model the cross-products are taken over, so that a caller combining them with a generator of
+     * its own can check the two are the same object.
+     */
+    public ComplexSubstitutionModel getSubstitutionModel() {
+        return substitutionModel;
+    }
+
     public double[] getCrossProducts() {
         crossProductTraitContext.prepareEvaluation();
         double[] crossProducts = (double[]) treeTraitProvider.getTrait(tree, null);

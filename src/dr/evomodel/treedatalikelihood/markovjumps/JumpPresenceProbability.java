@@ -70,13 +70,21 @@ import java.util.Arrays;
  * recomputed exactly, so a reported value is exact wherever the screen ranked it high and first order only
  * where the screen ranked it low.
  * <p/>
- * Set the depth generously.  The approximation is poor where it saturates and in the far tail, and the
- * ranking inherits that, so the shortlist boundary is fuzzy and pairs just outside it can be reported with
- * real absolute error.  Measured on a 49-state trait with 2352 pairs, a shortlist of 50 recovered only 44 of
- * the true top 50 at an unconverged state and reported one pair of true probability 0.98 with an absolute
- * error of 0.34, while a shortlist of 200 recovered all 50 at every logged state with a worst absolute error
- * of 8e-4.  About four times the number of pairs that will actually be reported is a reasonable rule, and
- * the saving over computing every pair is what is left after that.
+ * Set the depth with a margin.  Measured on a 49-state trait with 2352 pairs, the ranking is near-exact:
+ * Spearman correlation against the exact column was 0.9999988 or better at the converged draws and
+ * 0.9999941 at the chain's initial state.  What the margin guards is the saturated head, where the score
+ * compresses, not the tail, where first-order values below 1e-6 carried a median relative error under 1e-4
+ * -- though in the deepest decade, h <= 1e-9, the median is a few percent and the worst case a factor of
+ * nine, so tail values are dependable as ranks and only roughly as numbers.  A depth of 50 was not enough
+ * to report a top 50: at a converged draw it excluded true rank 50 and reported 0.66 as 0.48, and at the
+ * initial state, which is not a posterior draw, it excluded six of the top 50, the best of them rank 39,
+ * reporting 0.98 as 0.64.  Depth 100 excluded nothing better than rank 100 at any draw, and depth 200 left
+ * a worst absolute error of 4e-5 at the converged draws and 8e-4 at the initial one.  Twice the number of
+ * pairs that will be reported suffices on that evidence and four times is comfortable, the evidence being
+ * four logged states of a single chain, three of them converged.
+ * <p/>
+ * Membership is recomputed at every logged state, so a pair near the boundary is exact at some states and
+ * first order at others and its posterior average mixes the two.  That is the real argument for a margin.
  *
  * @author Marc A. Suchard
  */
@@ -131,6 +139,13 @@ public class JumpPresenceProbability implements Loggable {
                 // for every pair regardless and the shortlist would save nothing.
                 throw new IllegalArgumentException("shortlist and reportUnconditional are incompatible: the "
                         + "unconditional column has no data-dependent gradient to rank by");
+            }
+            if (gradient.getSubstitutionModel() != substitutionModel) {
+                // The score multiplies the logger's generator by the gradient's cross-products.  If the
+                // two are taken over different models the product is meaningless, and because it would
+                // still be finite and still rank the pairs, the shortlist would look like it worked.
+                throw new IllegalArgumentException("The gradient is over a different substitution model "
+                        + "than the logger, so its cross-products describe a different generator");
             }
             if (shortlistSize >= pairCount) {
                 throw new IllegalArgumentException("A shortlist of " + shortlistSize
@@ -330,6 +345,15 @@ public class JumpPresenceProbability implements Loggable {
             }
         }
 
+        for (int k = 0; k < pairCount; ++k) {
+            if (Double.isNaN(score[k])) {
+                // Arrays.sort puts NaN last, so a NaN threshold would make every comparison below
+                // false and quietly return the whole table as first-order values.
+                throw new RuntimeException("Gradient returned NaN for pair " + k
+                        + "; the shortlist cannot be ranked");
+            }
+        }
+
         final double[] sorted = score.clone();
         Arrays.sort(sorted);
         final double threshold = sorted[pairCount - shortlistSize];
@@ -342,9 +366,10 @@ public class JumpPresenceProbability implements Loggable {
     }
 
     private static double presence(double logDeleted, double logBase) {
-        // expm1 rather than 1 - exp: the deep tail has logLtilde - logL of order 1e-11, where
-        // 1 - exp(d) cancels catastrophically.  The accuracy of the difference itself still floors
-        // the resolution at roughly 1e-11, since each log likelihood is only good to ~1e-12 absolute.
+        // expm1 rather than 1 - exp: the deep tail has logLtilde - logL of order 1e-13, where
+        // 1 - exp(d) cancels catastrophically.  The resolution is floored regardless by the spacing of
+        // the difference itself, at one unit in the last place of logL -- 2^-43 for the |logL| near 850
+        // that the motivating analysis gives -- and the returned values lie on exactly that lattice.
         double probability = -Math.expm1(logDeleted - logBase);
 
         // Ltilde <= L always, so any excursion outside [0,1] is round-off.
@@ -367,14 +392,18 @@ public class JumpPresenceProbability implements Loggable {
             qMatrix[deleteFrom][deleteTo] = 0.0;
         }
 
-        return eigenSystem.decomposeMatrix(qMatrix);
+        EigenDecomposition eigen = eigenSystem.decomposeMatrix(qMatrix);
+        if (eigen == null) {
+            // Silently logging NaN here would be indistinguishable in the log from a parsing problem.
+            throw new RuntimeException(deleteFrom < 0
+                    ? "Eigen-decomposition of the generator failed"
+                    : "Eigen-decomposition failed with rate " + deleteFrom + " -> " + deleteTo
+                            + " deleted");
+        }
+        return eigen;
     }
 
     private double logLikelihood(EigenDecomposition eigen, double[][] tips) {
-
-        if (eigen == null) {
-            return Double.NaN;
-        }
 
         logScale = 0.0;
         peel(tree.getRoot(), eigen, tips);

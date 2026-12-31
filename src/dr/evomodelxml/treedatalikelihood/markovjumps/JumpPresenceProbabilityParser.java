@@ -99,9 +99,10 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
             AttributeRule.newIntegerRule(SHORTLIST, true,
                     "Compute only this many pairs exactly, choosing them by a first-order gradient screen, " +
                             "and report the screen's own value for the rest; omit it to compute every pair " +
-                            "exactly.  Set it to roughly four times the number of pairs that will be " +
-                            "reported: the screen ranks well but not perfectly, so pairs near the " +
-                            "boundary can carry real absolute error"),
+                            "exactly.  Set it to about twice the number of pairs that will be reported, " +
+                            "or four times to be comfortable: the ranking is near-exact, but membership " +
+                            "is recomputed every logged state, so a pair near the boundary is exact at " +
+                            "some states and first order at others"),
             new ElementRule(TreeDataLikelihood.class, "The tree likelihood whose substitution process is used"),
             new ElementRule(AbstractLogAdditiveSubstitutionModelGradient.class,
                     "A gradient over the same substitution model, used only to rank the pairs when "

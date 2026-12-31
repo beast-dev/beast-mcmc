@@ -997,13 +997,23 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
             return patternCount == 0 ? 1.0 : (double) reducedStateSum / ((double) patternCount * stateCount);
         }
 
+        /**
+         * The plugin aggregates when r is at most this (more than FUSED_MAX_STATES states): always with one or two
+         * patterns, where the other route has little to gain from its patterns side by side.
+         */
         public double getThreshold() {
-            return categoryCount <= 1 ? 0.08 : (categoryCount <= 3 ? 0.15 : 0.25);
+            if (patternCount <= 2) {
+                return 1.0;
+            }
+            if (categoryCount <= 3) {
+                return patternCount <= 8 ? 0.50 : 0.25;
+            }
+            return patternCount <= 8 ? 0.90 : (patternCount <= 1000 ? 0.55 : 0.40);
         }
 
         public boolean automaticRuleAggregates() {
             final boolean fusedBand = stateCount <= FUSED_MAX_STATES;
-            return stateCount >= MIN_STATES && !fusedBand && getRatio() < getThreshold();
+            return stateCount >= MIN_STATES && !fusedBand && getRatio() <= getThreshold();
         }
 
         public boolean aggregates(Aggregation aggregation) {
@@ -1018,11 +1028,19 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
         }
 
         public String describe(Aggregation aggregation) {
+            return describe(aggregation, true);
+        }
+
+        /**
+         * @param supported false on a graphics card, whose plugin keeps all states
+         */
+        public String describe(Aggregation aggregation, boolean supported) {
             return String.format("%d patterns in %d classes of observed states, reduced state count mean %.2f and max %d "
                             + "of %d, r = %.4f (automatic threshold %.2f at %d categor%s); aggregate=%s: %s",
                     patternCount, classCount, getMeanReducedStates(), maxReducedStates, stateCount, getRatio(),
                     getThreshold(), categoryCount, categoryCount == 1 ? "y" : "ies",
-                    aggregation.name().toLowerCase(), describeDecision(aggregation));
+                    aggregation.name().toLowerCase(),
+                    supported ? describeDecision(aggregation) : "not aggregated (the GPU plugin keeps all states)");
         }
 
         private String describeDecision(Aggregation aggregation) {
@@ -1038,7 +1056,7 @@ public class HierarchicalSubstitutionModel extends AbstractModel implements Subs
             if (stateCount <= FUSED_MAX_STATES) {
                 return "not aggregated (the fused kernel applies)";
             }
-            return getRatio() < getThreshold() ? "aggregated" : "not aggregated (r above the threshold)";
+            return getRatio() <= getThreshold() ? "aggregated" : "not aggregated (r above the threshold)";
         }
     }
 

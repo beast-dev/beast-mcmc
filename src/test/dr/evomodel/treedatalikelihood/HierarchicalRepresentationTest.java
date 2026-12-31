@@ -1124,6 +1124,29 @@ public class HierarchicalRepresentationTest extends TraceCorrelationAssert {
         assertEquals(19.0 / 40.0, summary.getRatio(), 1e-15);
         assertFalse(summary.automaticRuleAggregates());
         assertTrue(summary.aggregates(HierarchicalSubstitutionModel.Aggregation.ON));
+        assertTrue(summary.describe(HierarchicalSubstitutionModel.Aggregation.AUTO, false).contains("GPU"));
+
+        // the automatic rule on a caterpillar of 200 states: r = (deepest observed state's depth + 1) / 200
+        final int many = 200;
+        final double[] triples = new double[3 * (many - 1)];
+        for (int t = 0; t < many - 1; t++) {
+            triples[3 * t] = many + t;
+            triples[3 * t + 1] = t == 0 ? 0 : many + t - 1;
+            triples[3 * t + 2] = t + 1;
+        }
+        // state x > 0 has many - x ancestors
+        final int[][] cases = {{1, 1, 1, 1}, {2, 4, 1, 1}, {3, 1, 101, 1}, {3, 1, 100, 0}, {9, 3, 151, 1}, {9, 3, 150, 0},
+                {8, 4, 21, 1}, {8, 4, 20, 0}, {1000, 4, 91, 1}, {1000, 4, 90, 0}, {1001, 4, 121, 1}, {1001, 4, 120, 0}};
+        for (int[] c : cases) {
+            boolean[][] columns = new boolean[c[0]][many];
+            for (boolean[] column : columns) {
+                column[c[2]] = true;
+            }
+            HierarchicalSubstitutionModel.AggregationSummary rule =
+                    HierarchicalSubstitutionModel.summarizeAggregation(triples, many, c[1], columns);
+            assertEquals(Arrays.toString(c), (many - c[2] + 1) / 200.0, rule.getRatio(), 1e-12);
+            assertEquals(Arrays.toString(c), c[3] == 1, rule.automaticRuleAggregates());
+        }
 
         boolean[] marks = new boolean[4];
         HierarchicalSubstitutionModel.markObservedStates(new double[]{0.5, 0.5, 0.5, 0.5}, 0, 4, marks);

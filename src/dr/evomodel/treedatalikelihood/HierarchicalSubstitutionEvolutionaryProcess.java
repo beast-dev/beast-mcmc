@@ -242,7 +242,8 @@ public final class HierarchicalSubstitutionEvolutionaryProcess implements Evolut
      * are sent (see HierarchicalSubstitutionModel.summarizeAggregation); the setting in effect is the model's
      * aggregate attribute unless BEAGLE_HRATE_AGGREGATE is set, which overrides it in the plugin.
      */
-    public void logAggregation(Tree tree, PatternList patternList, boolean useAmbiguities, int categoryCount) {
+    public void logAggregation(Tree tree, PatternList patternList, boolean useAmbiguities, int categoryCount,
+                               boolean supported) {
         final DataType dataType = patternList.getDataType();
         final int stateCount = dataType.getStateCount();
         final int patternCount = patternList.getPatternCount();
@@ -275,9 +276,9 @@ public final class HierarchicalSubstitutionEvolutionaryProcess implements Evolut
                 HierarchicalSubstitutionModel.summarizeAggregation(substitutionModel.getBeagleModelTriples(),
                         stateCount, categoryCount, observed);
         String line = "    Hierarchical aggregation of unobserved states: "
-                + summary.describe(substitutionModel.getAggregation()) + ".";
+                + summary.describe(substitutionModel.getAggregation(), supported) + ".";
         final String override = System.getenv("BEAGLE_HRATE_AGGREGATE");
-        if ("0".equals(override) || "1".equals(override)) {
+        if (supported && ("0".equals(override) || "1".equals(override))) {
             line += " BEAGLE_HRATE_AGGREGATE=" + override + " overrides it.";
         }
         Logger.getLogger("dr.evomodel").info(line);

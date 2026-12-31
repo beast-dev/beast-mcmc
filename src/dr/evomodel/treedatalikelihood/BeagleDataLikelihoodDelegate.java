@@ -664,7 +664,8 @@ public class BeagleDataLikelihoodDelegate extends AbstractModel implements
             logger.info("    With " + patternList.getPatternCount() + " unique site patterns.");
             if (settings.useHierarchicalRepresentation) {
                 ((HierarchicalSubstitutionEvolutionaryProcess) evolutionaryProcessDelegate).logAggregation(tree,
-                        patternList, useAmbiguities, categoryCount);
+                        patternList, useAmbiguities, categoryCount,
+                        (instanceFlags & BeagleFlag.PROCESSOR_GPU.getMask()) == 0);
             }
 
             if (patternList.areUncertain() && !useAmbiguities) {

@@ -28,6 +28,7 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
 
     private static final String PARSER_NAME = "jumpPresenceProbability";
     private static final String TAG = "tag";
+    private static final String REPORT_UNCONDITIONAL = "reportUnconditional";
 
     @Override
     public Object parseXMLObject(XMLObject xo) throws XMLParseException {
@@ -54,6 +55,7 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
         }
 
         String tag = xo.getAttribute(TAG, treeDataLikelihood.getId());
+        boolean reportUnconditional = xo.getAttribute(REPORT_UNCONDITIONAL, false);
 
         try {
             return new JumpPresenceProbability(tag,
@@ -63,7 +65,8 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
                     branchModel.getRootFrequencyModel(),
                     treeDataLikelihood.getBranchRateModel(),
                     beagleDelegate.getSiteRateModel(),
-                    0);
+                    0,
+                    reportUnconditional);
         } catch (IllegalArgumentException e) {
             throw new XMLParseException(e.getMessage());
         }
@@ -76,6 +79,9 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
 
     private final XMLSyntaxRule[] rules = {
             AttributeRule.newStringRule(TAG, true, "The column-name prefix used in the log"),
+            AttributeRule.newBooleanRule(REPORT_UNCONDITIONAL, true,
+                    "Also report the probability with the data removed, i.e. P(N_ij >= 1 | Theta); averaged " +
+                            "over a chain run under the prior this is the prior-predictive probability"),
             new ElementRule(TreeDataLikelihood.class, "The tree likelihood whose substitution process is used"),
     };
 

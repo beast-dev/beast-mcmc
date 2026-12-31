@@ -48,6 +48,15 @@ import java.util.Arrays;
  * indicator, this estimator resolves probabilities far below 1/M and is therefore able to support statements
  * about the ABSENCE of a route.
  * <p/>
+ * With reportUnconditional, a second block of columns reports the same probability computed with every tip
+ * vector set to all ones, which removes the data: P(N_ij >= 1 | Theta) rather than P(N_ij >= 1 | Y, Theta).
+ * Note what this is and is not.  Averaged over a posterior chain it is the posterior-averaged unconditional
+ * probability, NOT the prior-predictive; the prior-predictive is the same column averaged over a chain run
+ * under the prior, with the data likelihood switched off.  Against that quantity the conditional column is an
+ * honest point-null Bayes factor, since {N_ij = 0} has positive probability under both.  The extra block
+ * shares the eigen-decomposition with the conditional one and so costs a second pruning pass, not a second
+ * decomposition.
+ * <p/>
  * Cost is one extra pruning pass per ordered pair per logged state: for a 49-state trait that is 2352 passes,
  * so this belongs on a logger with a coarse logEvery, not on the sampling path.
  *
@@ -62,7 +71,8 @@ public class JumpPresenceProbability implements Loggable {
                                    FrequencyModel rootFrequencyModel,
                                    BranchRateModel branchRateModel,
                                    SiteRateModel siteRateModel,
-                                   int patternIndex) {
+                                   int patternIndex,
+                                   boolean reportUnconditional) {
 
         this.tag = tag;
         this.tree = tree;
@@ -84,8 +94,9 @@ public class JumpPresenceProbability implements Loggable {
         }
         this.siteRate = siteRateModel.getRateForCategory(0);
 
+        this.reportUnconditional = reportUnconditional;
         this.pairCount = stateCount * (stateCount - 1);
-        this.values = new double[pairCount];
+        this.values = new double[pairCount * (reportUnconditional ? 2 : 1)];
 
         // checkConditioning = false is required, not a performance choice.  Qtilde's leading eigenvalue is a
         // small NEGATIVE number, approximately -pi_i q_ij, and ColtEigenSystem.decomposeMatrix zeroes any
@@ -103,6 +114,17 @@ public class JumpPresenceProbability implements Loggable {
         this.work2 = new double[stateCount];
 
         setUpTipPartials(patternList, patternIndex);
+
+        if (reportUnconditional) {
+            // Taking every tip vector to be all ones removes the data: the pruning then returns
+            // P(N_ij = 0 | Theta) rather than P(N_ij = 0 | Y, Theta), and its denominator is one exactly.
+            onesTipPartials = new double[tree.getNodeCount()][];
+            for (int i = 0; i < tree.getExternalNodeCount(); ++i) {
+                double[] p = new double[stateCount];
+                Arrays.fill(p, 1.0);
+                onesTipPartials[tree.getExternalNode(i).getNumber()] = p;
+            }
+        }
     }
 
     /**
@@ -142,7 +164,7 @@ public class JumpPresenceProbability implements Loggable {
     public LogColumn[] getColumns() {
 
         if (columns == null) {
-            columns = new LogColumn[pairCount + 1];
+            columns = new LogColumn[pairCount * (reportUnconditional ? 2 : 1) + 1];
 
             int index = 0;
             for (int i = 0; i < stateCount; ++i) {
@@ -150,14 +172,18 @@ public class JumpPresenceProbability implements Loggable {
                     if (i == j) continue;
                     // State codes may themselves contain underscores, so the separator has to be one
                     // that cannot occur inside a code if the column name is to be parsed back.
-                    columns[index] = new PresenceColumn(
-                            tag + ".P[" + dataType.getCode(i) + "->" + dataType.getCode(j) + "]", index);
+                    String pair = dataType.getCode(i) + "->" + dataType.getCode(j) + "]";
+                    columns[index] = new PresenceColumn(tag + ".P[" + pair, index);
+                    if (reportUnconditional) {
+                        columns[pairCount + index] =
+                                new PresenceColumn(tag + ".U[" + pair, pairCount + index);
+                    }
                     ++index;
                 }
             }
 
             // The denominator, by the same code path, so it can be checked against the BEAGLE likelihood.
-            columns[pairCount] = new NumberColumn(tag + ".logL") {
+            columns[columns.length - 1] = new NumberColumn(tag + ".logL") {
                 @Override
                 public double getDoubleValue() {
                     computeIfNeeded();
@@ -201,26 +227,42 @@ public class JumpPresenceProbability implements Loggable {
 
         substitutionModel.getInfinitesimalMatrix(q);    // already normalized
 
-        baseLogLikelihood = logLikelihood(decompose(-1, -1));
+        baseLogLikelihood = logLikelihood(decompose(-1, -1), tipPartials);
+
+        // One exactly, in exact arithmetic; computed the same way so that any scaling error cancels in the
+        // ratio instead of surfacing as a probability outside [0, 1].
+        double unconditionalBase = reportUnconditional
+                ? logLikelihood(decompose(-1, -1), onesTipPartials)
+                : 0.0;
 
         int index = 0;
         for (int i = 0; i < stateCount; ++i) {
             for (int j = 0; j < stateCount; ++j) {
                 if (i == j) continue;
 
-                double logLikelihoodDeleted = logLikelihood(decompose(i, j));
-                // expm1 rather than 1 - exp: the deep tail has logLtilde - logL of order 1e-11, where
-                // 1 - exp(d) cancels catastrophically.  The accuracy of the difference itself still floors
-                // the resolution at roughly 1e-11, since each log likelihood is only good to ~1e-12 absolute.
-                double probability = -Math.expm1(logLikelihoodDeleted - baseLogLikelihood);
+                // The eigen-decomposition is the expensive part and both answers share it.
+                EigenDecomposition deleted = decompose(i, j);
 
-                // Ltilde <= L always, so any excursion outside [0,1] is round-off.
-                if (probability < 0.0) probability = 0.0;
-                if (probability > 1.0) probability = 1.0;
-
-                values[index++] = probability;
+                values[index] = presence(logLikelihood(deleted, tipPartials), baseLogLikelihood);
+                if (reportUnconditional) {
+                    values[pairCount + index] =
+                            presence(logLikelihood(deleted, onesTipPartials), unconditionalBase);
+                }
+                ++index;
             }
         }
+    }
+
+    private static double presence(double logDeleted, double logBase) {
+        // expm1 rather than 1 - exp: the deep tail has logLtilde - logL of order 1e-11, where
+        // 1 - exp(d) cancels catastrophically.  The accuracy of the difference itself still floors
+        // the resolution at roughly 1e-11, since each log likelihood is only good to ~1e-12 absolute.
+        double probability = -Math.expm1(logDeleted - logBase);
+
+        // Ltilde <= L always, so any excursion outside [0,1] is round-off.
+        if (probability < 0.0) probability = 0.0;
+        if (probability > 1.0) probability = 1.0;
+        return probability;
     }
 
     /**
@@ -240,14 +282,14 @@ public class JumpPresenceProbability implements Loggable {
         return eigenSystem.decomposeMatrix(qMatrix);
     }
 
-    private double logLikelihood(EigenDecomposition eigen) {
+    private double logLikelihood(EigenDecomposition eigen, double[][] tips) {
 
         if (eigen == null) {
             return Double.NaN;
         }
 
         logScale = 0.0;
-        peel(tree.getRoot(), eigen);
+        peel(tree.getRoot(), eigen, tips);
 
         double[] frequencies = rootFrequencyModel.getFrequencies();
         double[] rootPartials = partials[tree.getRoot().getNumber()];
@@ -260,12 +302,12 @@ public class JumpPresenceProbability implements Loggable {
         return Math.log(sum) + logScale;
     }
 
-    private void peel(NodeRef node, EigenDecomposition eigen) {
+    private void peel(NodeRef node, EigenDecomposition eigen, double[][] tips) {
 
         final int number = node.getNumber();
 
         if (tree.isExternal(node)) {
-            System.arraycopy(tipPartials[number], 0, partials[number], 0, stateCount);
+            System.arraycopy(tips[number], 0, partials[number], 0, stateCount);
             return;
         }
 
@@ -275,7 +317,7 @@ public class JumpPresenceProbability implements Loggable {
         for (int c = 0; c < tree.getChildCount(node); ++c) {
 
             NodeRef child = tree.getChild(node, c);
-            peel(child, eigen);
+            peel(child, eigen, tips);
 
             double branchLength = siteRate * branchRateModel.getBranchRate(tree, child)
                     * tree.getBranchLength(child);
@@ -356,6 +398,7 @@ public class JumpPresenceProbability implements Loggable {
     private final int stateCount;
     private final int pairCount;
     private final double siteRate;
+    private final boolean reportUnconditional;
 
     private final double[] q;
     private final double[][] qMatrix;
@@ -366,6 +409,7 @@ public class JumpPresenceProbability implements Loggable {
     private final double[] values;
 
     private double[][] tipPartials;
+    private double[][] onesTipPartials;
     private LogColumn[] columns = null;
     private boolean valuesKnown = false;
     private double baseLogLikelihood;

@@ -19,7 +19,7 @@ env:
     # beagle-lib tag (or branch) CI builds; lib/beagle.jar must be built from the same commit
     BEAGLE_REF: v4.2.0
     BEAGLE_CACHE_VERSION: beagle-portable-v1
-    JAVA_VERSION: "8"
+    JAVA_VERSION: "11"
     JAVA_DISTRIBUTION: temurin
 
 jobs:

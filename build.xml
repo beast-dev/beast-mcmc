@@ -32,8 +32,10 @@
         $Id$
     </description>
 
-    <property name="JDK_SOURCE_VERSION" value="1.8"/>
-    <property name="JDK_TARGET_VERSION" value="1.8"/>
+    <!-- The release attribute, unlike source plus target, compiles against the Java 8 class library
+         rather than the running JDK's, so a Java 9+ API cannot reach a jar that claims Java 8.  It
+         requires JDK 9 or later to build. -->
+    <property name="JDK_RELEASE_VERSION" value="8"/>
 
     <!-- set global properties for this build -->
     <property name="src" location="src"/>
@@ -109,7 +111,7 @@ ${extra_release_tag}</echo>
         <mkdir dir="${build}"/>
 
         <!-- Compile the java code from ${src} into ${build} /bin -->
-        <javac source="${JDK_SOURCE_VERSION}" target="${JDK_TARGET_VERSION}" srcdir="${src}" destdir="${build}"
+        <javac release="${JDK_RELEASE_VERSION}" srcdir="${src}" destdir="${build}"
                classpathref="classpath"
                fork="true"
                includeantruntime="false"

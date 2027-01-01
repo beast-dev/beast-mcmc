@@ -23,6 +23,7 @@ import dr.evomodel.substmodel.EigenSystem;
 import dr.evomodel.substmodel.FrequencyModel;
 import dr.evomodel.substmodel.SubstitutionModel;
 import dr.evomodel.treedatalikelihood.discrete.AbstractLogAdditiveSubstitutionModelGradient;
+import dr.evomodel.treedatalikelihood.discrete.AbstractLogAdditiveSubstitutionModelGradient.ApproximationMode;
 import dr.inference.loggers.LogColumn;
 import dr.inference.loggers.Loggable;
 import dr.inference.loggers.NumberColumn;
@@ -146,6 +147,15 @@ public class JumpPresenceProbability implements Loggable {
                 // still be finite and still rank the pairs, the shortlist would look like it worked.
                 throw new IllegalArgumentException("The gradient is over a different substitution model "
                         + "than the logger, so its cross-products describe a different generator");
+            }
+            if (gradient.getApproximationMode() != ApproximationMode.EXACT_SPECTRAL) {
+                // q_ij d logL / d Q_ij is the posterior expected number of i -> j jumps, and so bounds
+                // P(N_ij > 0) from above, only when the cross-products are the exact derivative.  The other
+                // modes return a first-order surrogate in the branch length: it still ranks, so the
+                // shortlist would look like it worked, but nothing it reports would be bounded.
+                throw new IllegalArgumentException("The shortlist needs an exact gradient, but the "
+                        + "cross-products are assembled as " + gradient.getApproximationMode().getLabel()
+                        + "; set mode=\"exact\" on the gradient");
             }
             if (shortlistSize >= pairCount) {
                 throw new IllegalArgumentException("A shortlist of " + shortlistSize

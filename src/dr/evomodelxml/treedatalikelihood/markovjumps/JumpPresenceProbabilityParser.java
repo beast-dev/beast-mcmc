@@ -105,8 +105,8 @@ public class JumpPresenceProbabilityParser extends AbstractXMLObjectParser {
                             "some states and first order at others"),
             new ElementRule(TreeDataLikelihood.class, "The tree likelihood whose substitution process is used"),
             new ElementRule(AbstractLogAdditiveSubstitutionModelGradient.class,
-                    "A gradient over the same substitution model, used only to rank the pairs when "
-                            + SHORTLIST + " is set", 0, 1),
+                    "A gradient over the same substitution model, assembled with mode=\"exact\", "
+                            + "used only to rank the pairs when " + SHORTLIST + " is set", 0, 1),
     };
 
     @Override

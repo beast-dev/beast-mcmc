@@ -318,6 +318,14 @@ public abstract class AbstractLogAdditiveSubstitutionModelGradient implements
         return substitutionModel;
     }
 
+    /**
+     * How the cross-products were assembled, so that a caller whose use of them depends on their being
+     * the exact derivative can check.
+     */
+    public ApproximationMode getApproximationMode() {
+        return mode;
+    }
+
     public double[] getCrossProducts() {
         crossProductTraitContext.prepareEvaluation();
         double[] crossProducts = (double[]) treeTraitProvider.getTrait(tree, null);

@@ -75,6 +75,19 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
      */
     public LogisticGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter, Parameter shapeParameter, double alpha, Type units, boolean usingGrowthRate, boolean logSpace) {
 
+        this(name, N0Parameter, growthRateParameter, shapeParameter, alpha, units, usingGrowthRate, logSpace, false);
+    }
+
+    /**
+     * Construct demographic model with default settings
+     *
+     * @param logSpace       true if N0Parameter is the log of the population size
+     * @param inflectionTime true if shapeParameter is the time at which the population was half of its carrying
+     *                       capacity, which can have either sign; false if it is the time at which the
+     *                       population was half of N0
+     */
+    public LogisticGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter, Parameter shapeParameter, double alpha, Type units, boolean usingGrowthRate, boolean logSpace, boolean inflectionTime) {
+
         super(name);
 
         logisticGrowth = new LogisticGrowth(units);
@@ -90,8 +103,10 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
         growthRateParameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY, 0.0, 1));
 
         this.shapeParameter = shapeParameter;
+        this.inflectionTime = inflectionTime;
         addVariable(shapeParameter);
-        shapeParameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY, 0.0, 1));
+        shapeParameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY,
+                inflectionTime ? Double.NEGATIVE_INFINITY : 0.0, 1));
 
         this.alpha = alpha;
         this.usingGrowthRate = usingGrowthRate;
@@ -118,7 +133,12 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
             logisticGrowth.setDoublingTime(doublingTime);
         }
 
-        logisticGrowth.setTime50(shapeParameter.getParameterValue(0) - getTimeOffset());
+        final double time = shapeParameter.getParameterValue(0) - getTimeOffset();
+        if (inflectionTime) {
+            logisticGrowth.setInflectionTime(time);
+        } else {
+            logisticGrowth.setTime50(time);
+        }
 
         return logisticGrowth;
     }
@@ -134,6 +154,7 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
     LogisticGrowth logisticGrowth = null;
     boolean usingGrowthRate = true;
     private final boolean logSpace;
+    private final boolean inflectionTime;
 
     @Override
     public Citation.Category getCategory() {

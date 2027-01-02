@@ -537,6 +537,145 @@ public class DemographicFunctionTest extends TestCase {
         assertEquals(atTime50.getLogShape(), atAlpha.getLogShape(), 1.0E-13);
     }
 
+    /**
+     * setInflectionTime gives the logistic that was half of its carrying capacity, N0 (1 + c), at that
+     * time, which is a shape of c = exp(-r time). The time can be negative: the inflection is then still
+     * to come. It is the same function as the one with a time50 of log(2 + exp(r time)) / r, which is
+     * longer than the doubling time whatever the inflection time is.
+     */
+    public void testLogisticInflectionTime() {
+        for (double N0 : new double[]{0.5, 2.0, 1.0E4}) {
+            for (double r : new double[]{0.01, 0.5, 5.0}) {
+                for (double x : new double[]{-12.0, -3.0, -0.5, 0.0, 0.4, 2.0, 8.0, 12.0}) {
+                    final double time = x / r;
+                    final String name = "N0 = " + N0 + ", r = " + r + ", r time = " + x;
+
+                    LogisticGrowth logistic = logistic(N0, r);
+                    logistic.setInflectionTime(time);
+
+                    assertEquals(name + ": inflection time", time, logistic.getInflectionTime(),
+                            1.0E-13 * Math.max(1.0, Math.abs(time)));
+                    assertEquals(name + ": log shape", -x, logistic.getLogShape(), 1.0E-13);
+
+                    final double c = Math.exp(-x);
+                    final double capacity = N0 * (1.0 + c);
+
+                    assertEquals(name + ": size at time zero", N0, logistic.getDemographic(0.0), 1.0E-12 * N0);
+                    assertEquals(name + ": size at the inflection", 0.5 * capacity, logistic.getDemographic(time),
+                            1.0E-12 * capacity);
+
+                    // the same shape set as its log, and as the time50 that it is
+                    LogisticGrowth byLogShape = logistic(N0, r);
+                    byLogShape.setLogShape(-x);
+
+                    LogisticGrowth byTime50 = logistic(N0, r);
+                    byTime50.setTime50(Math.log(2.0 + Math.exp(x)) / r);
+                    assertTrue(name + ": time50 is longer than the doubling time", byTime50.getShape() > 0.0);
+
+                    final double[] times = {0.0, 0.3 / r, 1.0 / r, 2.5 / r, 6.0 / r};
+                    for (int i = 1; i < times.length; i++) {
+                        final double start = times[i - 1];
+                        final double finish = times[i];
+
+                        final double size = capacity / (1.0 + c * Math.exp(r * finish));
+                        assertEquals(name + ": size at " + finish, size, logistic.getDemographic(finish),
+                                1.0E-12 * size);
+                        assertEquals(name + ": log size at " + finish, Math.log(size),
+                                logistic.getLogDemographic(finish), 1.0E-12);
+
+                        final double integral = (c * (Math.exp(r * finish) - Math.exp(r * start)) / r + finish - start)
+                                / capacity;
+                        assertEquals(name + ": integral over " + start + ", " + finish, integral,
+                                logistic.getIntegral(start, finish), 1.0E-12 * integral);
+                        assertEquals(name + ": intensity at " + finish,
+                                (c * (Math.exp(r * finish) - 1.0) / r + finish) / capacity,
+                                logistic.getIntensity(finish), 1.0E-12 * logistic.getIntensity(finish));
+
+                        assertEquals(name + ": by log shape, integral", byLogShape.getIntegral(start, finish),
+                                logistic.getIntegral(start, finish), 0.0);
+                        assertEquals(name + ": by log shape, log size", byLogShape.getLogDemographic(finish),
+                                logistic.getLogDemographic(finish), 0.0);
+
+                        // the shape from a time50 is a difference of two numbers, so it is not as exact
+                        assertEquals(name + ": by time50, integral", byTime50.getIntegral(start, finish),
+                                logistic.getIntegral(start, finish), 1.0E-9 * integral);
+                        assertEquals(name + ": by time50, log size", byTime50.getLogDemographic(finish),
+                                logistic.getLogDemographic(finish), 1.0E-9);
+                    }
+                }
+            }
+        }
+
+        LogisticGrowth logistic = logistic(2.0, 0.5);
+        logistic.setInflectionTime(1.7);
+        for (double[] interval : INTERVALS) {
+            final double quadrature = quadrature(logistic, interval[0], interval[1]);
+            assertEquals("integral over " + interval[0] + ", " + interval[1], quadrature,
+                    logistic.getIntegral(interval[0], interval[1]), QUADRATURE_TOLERANCE * quadrature);
+        }
+
+        LogisticGrowth copy = (LogisticGrowth) logistic.getCopy();
+        assertEquals(logistic.getInflectionTime(), copy.getInflectionTime(), 0.0);
+        assertEquals(logistic.getIntegral(0.5, 3.0), copy.getIntegral(0.5, 3.0), 0.0);
+
+        // a negative shape has no inflection
+        logistic.setTime50(0.1);
+        assertTrue(Double.isNaN(logistic.getInflectionTime()));
+    }
+
+    /**
+     * An inflection far in the future is exponential growth and one far in the past is a constant
+     * population. That holds where exp(-r time) is not a double (r time of 800 and more, either way),
+     * and with no growth the population is constant whatever the time.
+     */
+    public void testLogisticInflectionTimeLimits() {
+        final double N0 = 3.0;
+        final double r = 2.0;
+
+        ExponentialGrowth exponential = new ExponentialGrowth(UNITS);
+        exponential.setN0(N0);
+        exponential.setGrowthRate(r);
+
+        ConstantPopulation constant = new ConstantPopulation(UNITS);
+        constant.setN0(N0);
+
+        for (double x : new double[]{-40.0, -800.0, -5000.0, 40.0, 800.0, 5000.0}) {
+            LogisticGrowth logistic = logistic(N0, r);
+            logistic.setInflectionTime(x / r);
+
+            checkSameFunction("r time = " + x, x < 0.0 ? exponential : constant, logistic, x < 0.0 ? -r : 0.0);
+        }
+
+        for (double time : new double[]{-7.0, 0.0, 7.0}) {
+            LogisticGrowth logistic = logistic(N0, 0.0);
+            logistic.setInflectionTime(time);
+
+            checkSameFunction("no growth, time = " + time, constant, logistic, 0.0);
+        }
+    }
+
+    private static void checkSameFunction(String name, DemographicFunction expected, LogisticGrowth logistic,
+                                          double logDemographicGradient) {
+        for (double[] interval : INTERVALS) {
+            final double start = interval[0];
+            final double finish = interval[1];
+            final String at = name + ", at " + finish;
+
+            assertEquals(at + ": size", expected.getDemographic(finish), logistic.getDemographic(finish),
+                    1.0E-12 * expected.getDemographic(finish));
+            assertEquals(at + ": log size", expected.getLogDemographic(finish), logistic.getLogDemographic(finish),
+                    1.0E-12);
+            assertEquals(at + ": integral", expected.getIntegral(start, finish), logistic.getIntegral(start, finish),
+                    1.0E-12 * expected.getIntegral(start, finish));
+            assertEquals(at + ": intensity", expected.getIntensity(finish), logistic.getIntensity(finish),
+                    1.0E-12 * expected.getIntensity(finish));
+            assertEquals(at + ": intensity gradient", 1.0 / expected.getDemographic(finish),
+                    logistic.getIntensityGradient(finish), 1.0E-12 / expected.getDemographic(finish));
+            assertEquals(at + ": log size gradient", logDemographicGradient,
+                    logistic.getLogDemographicGradient(finish), 1.0E-12);
+        }
+    }
+
     private static LogisticGrowth logistic(double N0, double growthRate) {
         LogisticGrowth logistic = new LogisticGrowth(UNITS);
         logistic.setN0(N0);

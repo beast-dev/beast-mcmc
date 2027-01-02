@@ -1,0 +1,364 @@
+<?xml version="1.0" standalone="yes"?>
+
+<!--
+    logisticGrowth with an inflection time: the time at which the population was half of its carrying
+    capacity, in place of t50, the time at which it was half of its size at time zero. The inflection time can
+    be negative (an inflection that is still to come). A long way in the future the model is exponential
+    growth and a long way in the past it is a constant population.
+
+    The expected values were computed outside BEAST, in 60-digit decimal arithmetic, from the closed forms of
+    the integral of 1/N(t).
+-->
+<beast>
+
+    <taxa id="taxa">
+        <taxon id="a"/>
+        <taxon id="b"/>
+        <taxon id="c"/>
+        <taxon id="d"/>
+        <taxon id="e"/>
+        <taxon id="f"/>
+    </taxa>
+
+    <!-- Four tips at time 0, coalescences at 0.4, 0.9 and 1.5 -->
+    <newick id="startingTree" usingDates="false">((a:0.4,b:0.4):1.1,(c:0.9,d:0.9):0.6);</newick>
+
+    <treeModel id="treeModel">
+        <tree idref="startingTree"/>
+        <rootHeight>
+            <parameter id="treeModel.rootHeight"/>
+        </rootHeight>
+        <nodeHeights internalNodes="true">
+            <parameter id="treeModel.internalNodeHeights"/>
+        </nodeHeights>
+        <nodeHeights internalNodes="true" rootNode="true">
+            <parameter id="treeModel.allInternalNodeHeights"/>
+        </nodeHeights>
+    </treeModel>
+
+    <!-- Six tips at time 0, coalescences at 7.9, 8.6, 9.2, 9.5 and 9.8: both sides of an inflection at 9.5 -->
+    <newick id="deepStartingTree" usingDates="false">(((((a:7.9,b:7.9):0.7,c:8.6):0.6,d:9.2):0.3,e:9.5):0.3,f:9.8);</newick>
+
+    <treeModel id="deepTreeModel">
+        <tree idref="deepStartingTree"/>
+        <rootHeight>
+            <parameter id="deepTreeModel.rootHeight"/>
+        </rootHeight>
+        <nodeHeights internalNodes="true">
+            <parameter id="deepTreeModel.internalNodeHeights"/>
+        </nodeHeights>
+        <nodeHeights internalNodes="true" rootNode="true">
+            <parameter id="deepTreeModel.allInternalNodeHeights"/>
+        </nodeHeights>
+    </treeModel>
+
+
+    <!-- N0 = 3, growth rate 2, inflection time 0.7: inside the tree -->
+
+    <logisticGrowth id="logistic" units="years">
+        <populationSize>
+            <parameter id="logistic.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logistic.growthRate" value="2.0"/>
+        </growthRate>
+        <inflectionTime>
+            <parameter id="logistic.inflectionTime" value="0.7"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <!-- the same with a doubling time of log(2) / 2 and the log of the population size -->
+    <logisticGrowth id="logisticDoubling" units="years">
+        <populationSize logSpace="true">
+            <parameter id="logisticDoubling.logPopSize" value="1.0986122886681098"/>
+        </populationSize>
+        <doublingTime>
+            <parameter id="logisticDoubling.doublingTime" value="0.34657359027997264"/>
+        </doublingTime>
+        <inflectionTime>
+            <parameter id="logisticDoubling.inflectionTime" value="0.7"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <!-- the same as a t50 of log(2 + exp(2 * 0.7)) / 2 -->
+    <logisticGrowth id="logisticT50" units="years">
+        <populationSize>
+            <parameter id="logisticT50.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticT50.growthRate" value="2.0"/>
+        </growthRate>
+        <t50>
+            <parameter id="logisticT50.t50" value="0.9004587007686539"/>
+        </t50>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logistic">
+        <model>
+            <logisticGrowth idref="logistic"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logisticDoubling">
+        <model>
+            <logisticGrowth idref="logisticDoubling"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logisticT50">
+        <model>
+            <logisticGrowth idref="logisticT50"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check logistic growth with an inflection time (growth rate, doubling time and log population size, and as a t50)
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logistic"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticDoubling"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticT50"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -3.109381846939548
+        </expected>
+    </assertEqual>
+
+
+    <!-- N0 = 3, growth rate 2, inflection time -1: the inflection is still to come -->
+
+    <logisticGrowth id="logisticFuture" units="years">
+        <populationSize>
+            <parameter id="logisticFuture.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticFuture.growthRate" value="2.0"/>
+        </growthRate>
+        <inflectionTime>
+            <parameter id="logisticFuture.inflectionTime" value="-1.0"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logisticFuture">
+        <model>
+            <logisticGrowth idref="logisticFuture"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check logistic growth with a negative inflection time
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticFuture"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -2.991598428068583
+        </expected>
+    </assertEqual>
+
+
+    <!--
+        An inflection so far in the future that exp(-growthRate * inflectionTime) is not a double: exponential
+        growth with N0 = 3 and a growth rate of 2
+    -->
+
+    <logisticGrowth id="logisticFarFuture" units="years">
+        <populationSize>
+            <parameter id="logisticFarFuture.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticFarFuture.growthRate" value="2.0"/>
+        </growthRate>
+        <inflectionTime>
+            <parameter id="logisticFarFuture.inflectionTime" value="-400.0"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <exponentialGrowth id="exponential" units="years">
+        <populationSize>
+            <parameter id="exponential.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="exponential.growthRate" value="2.0"/>
+        </growthRate>
+    </exponentialGrowth>
+
+    <coalescentLikelihood id="coalescent.logisticFarFuture">
+        <model>
+            <logisticGrowth idref="logisticFarFuture"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.exponential">
+        <model>
+            <exponentialGrowth idref="exponential"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check logistic growth with an inflection far in the future is exponential growth
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticFarFuture"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.exponential"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -3.172745972252823
+        </expected>
+    </assertEqual>
+
+
+    <!-- and one as far in the past: a constant population of 3 -->
+
+    <logisticGrowth id="logisticFarPast" units="years">
+        <populationSize>
+            <parameter id="logisticFarPast.popSize" value="3.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticFarPast.growthRate" value="2.0"/>
+        </growthRate>
+        <inflectionTime>
+            <parameter id="logisticFarPast.inflectionTime" value="400.0"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <constantSize id="constant" units="years">
+        <populationSize>
+            <parameter id="constant.popSize" value="3.0"/>
+        </populationSize>
+    </constantSize>
+
+    <coalescentLikelihood id="coalescent.logisticFarPast">
+        <model>
+            <logisticGrowth idref="logisticFarPast"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.constant">
+        <model>
+            <constantSize idref="constant"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check logistic growth with an inflection far in the past is a constant population
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticFarPast"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.constant"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -4.795836866004329
+        </expected>
+    </assertEqual>
+
+
+    <!--
+        A high growth rate: N0 = 1000, growth rate 75, inflection time 9.5. At this rate the inflection time
+        and t50 differ by less than a double can show, so the two parameterizations are the same model.
+    -->
+
+    <logisticGrowth id="logisticHighRate" units="years">
+        <populationSize>
+            <parameter id="logisticHighRate.popSize" value="1000.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticHighRate.growthRate" value="75.0"/>
+        </growthRate>
+        <inflectionTime>
+            <parameter id="logisticHighRate.inflectionTime" value="9.5"/>
+        </inflectionTime>
+    </logisticGrowth>
+
+    <logisticGrowth id="logisticHighRateT50" units="years">
+        <populationSize>
+            <parameter id="logisticHighRateT50.popSize" value="1000.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticHighRateT50.growthRate" value="75.0"/>
+        </growthRate>
+        <t50>
+            <parameter id="logisticHighRateT50.t50" value="9.5"/>
+        </t50>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logisticHighRate">
+        <model>
+            <logisticGrowth idref="logisticHighRate"/>
+        </model>
+        <populationTree>
+            <treeModel idref="deepTreeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logisticHighRateT50">
+        <model>
+            <logisticGrowth idref="logisticHighRateT50"/>
+        </model>
+        <populationTree>
+            <treeModel idref="deepTreeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-11" toleranceType="relative" verbose="true">
+        <message>
+            Check logistic growth at a high growth rate with an inflection time and with a t50
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticHighRate"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticHighRateT50"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -78818.43679619122
+        </expected>
+    </assertEqual>
+
+</beast>

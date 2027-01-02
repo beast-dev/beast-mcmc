@@ -39,6 +39,11 @@ package dr.evolution.coalescent;
  * size and its integral are worked out from the log, so that they overflow only where the true value
  * does.
  *
+ * There are two ways of giving the shape as a time. setTime50 takes the time at which the population
+ * was half of N0, which has to be longer than the doubling time for the function to be a logistic.
+ * setInflectionTime takes the time at which it was half of its carrying capacity, N0 (1 + c), and
+ * every value of that, of either sign, is a logistic.
+ *
  * @author Alexei Drummond
  * @author Andrew Rambaut
  */
@@ -59,8 +64,7 @@ public class LogisticGrowth extends ExponentialGrowth {
      * time shorter than the doubling time, so its sign is kept.
      */
     public void setShape(double value) {
-        logShape = Math.log(Math.abs(value));
-        negativeShape = value < 0.0;
+        setLogShape(Math.log(Math.abs(value)), value < 0.0);
     }
 
     public double getShape() {
@@ -72,8 +76,7 @@ public class LogisticGrowth extends ExponentialGrowth {
      * small to be a double can be set.
      */
     public void setLogShape(double value) {
-        logShape = value;
-        negativeShape = false;
+        setLogShape(value, false);
     }
 
     /**
@@ -94,12 +97,32 @@ public class LogisticGrowth extends ExponentialGrowth {
     public void setTime50(double time50) {
         // c = 1 / (exp(x) - 2)
         final double x = getGrowthRate() * time50;
-        negativeShape = x < LOG_2;
-        if (negativeShape) {
-            logShape = -Math.log(2.0 - Math.exp(x));
+        if (x < LOG_2) {
+            setLogShape(-Math.log(2.0 - Math.exp(x)), true);
         } else {
-            logShape = -(x + Math.log1p(-2.0 * Math.exp(-x)));
+            setLogShape(-(x + Math.log1p(-2.0 * Math.exp(-x))), false);
         }
+    }
+
+    /**
+     * Another parameterization of this model: sets the time at which the population was half of its
+     * carrying capacity, N0 (1 + c), which is where it grew fastest. The time can have either sign. A
+     * negative one is an inflection that is still to come, so that the population is in its
+     * exponential phase at time zero, and the further in the past it is, the nearer the population
+     * is to constant.
+     *
+     * The shape is c = exp(-r * time), so, like setTime50, this uses the growth rate that is set.
+     */
+    public void setInflectionTime(double time) {
+        setLogShape(-getGrowthRate() * time, false);
+    }
+
+    /**
+     * @return the time at which the population was half of its carrying capacity, or NaN if the
+     * shape is negative.
+     */
+    public double getInflectionTime() {
+        return negativeShape ? Double.NaN : -logShape / getGrowthRate();
     }
 
     /**
@@ -109,8 +132,7 @@ public class LogisticGrowth extends ExponentialGrowth {
     public void setShapeFromTimeAtAlpha(double time, double alpha) {
         // c = (1 - alpha) / (alpha exp(rt) - 1) = (1 - alpha) / (exp(y) - 1)
         final double y = getGrowthRate() * time + Math.log(alpha);
-        negativeShape = y < 0.0;
-        logShape = Math.log1p(-alpha) - logAbsOneMinusExp(y);
+        setLogShape(Math.log1p(-alpha) - logAbsOneMinusExp(y), y < 0.0);
     }
 
     // Implementation of abstract methods
@@ -233,8 +255,7 @@ public class LogisticGrowth extends ExponentialGrowth {
         LogisticGrowth df = new LogisticGrowth(getUnits());
         df.setN0(getN0());
         df.setGrowthRate(getGrowthRate());
-        df.logShape = logShape;
-        df.negativeShape = negativeShape;
+        df.setLogShape(logShape, negativeShape);
 
         return df;
     }
@@ -242,6 +263,18 @@ public class LogisticGrowth extends ExponentialGrowth {
     //
     // private stuff
     //
+
+    /**
+     * Every way of setting the shape comes through here.
+     */
+    private void setLogShape(double logAbsShape, boolean negative) {
+        logShape = logAbsShape;
+        negativeShape = negative;
+
+        // the two parts of the integral for a positive shape
+        proportion = negative ? Double.NaN : Math.exp(-logOnePlusExp(logAbsShape));
+        logRemainder = negative ? Double.NaN : -logOnePlusExp(-logAbsShape);
+    }
 
     /**
      * log N(t) = log N0 + log|1 + c| - log|1 + c exp(rt)|
@@ -261,6 +294,13 @@ public class LogisticGrowth extends ExponentialGrowth {
      * The integral of 1/N(x) between start and finish:
      *
      *     (finish - start + c (exp(r finish) - exp(r start)) / r) / (N0 (1 + c))
+     *
+     * For a positive shape this is, with p = 1 / (1 + c),
+     *
+     *     (p (finish - start) + (1 - p) (exp(r finish) - exp(r start)) / r) / N0
+     *
+     * in which both terms are positive and 1 + c is never formed, so a shape too large to be a double
+     * (an inflection time far in the future) gives the integral of the exponential it has become.
      */
     private double integral(double start, double finish) {
         final double duration = finish - start;
@@ -268,17 +308,27 @@ public class LogisticGrowth extends ExponentialGrowth {
             return 0.0;
         }
 
+        final double r = getGrowthRate();
+
+        if (!negativeShape) {
+            // (1 - p) (exp(r finish) - exp(r start)) / r, as one exponential of the later size times a
+            // factor of at most the duration, so that it overflows only where the integral does
+            final double rate = Math.abs(r);
+            final double growth = Math.exp(logRemainder + r * (r > 0.0 ? finish : start))
+                    * (rate == 0.0 ? duration : -Math.expm1(-rate * duration) / rate);
+
+            return (proportion * duration + growth) / getN0();
+        }
+
         final double scale = getN0() * (1.0 + getShape());
         if (scale == 0.0) {
             return Double.POSITIVE_INFINITY;
         }
 
-        final double r = getGrowthRate();
-
         // |c| (exp(r finish) - exp(r start)) / r, with the shape in the exponent so that a small one is not lost
         final double growth = Math.exp(logShape + r * finish) * (r == 0.0 ? duration : -Math.expm1(-r * duration) / r);
 
-        return (duration + (negativeShape ? -growth : growth)) / scale;
+        return (duration - growth) / scale;
     }
 
     /**
@@ -286,13 +336,17 @@ public class LogisticGrowth extends ExponentialGrowth {
      * @return log|1 + c exp(rt)|, for the sign of this shape
      */
     private double logAbsOnePlusShape(double logShapeAtT) {
-        if (negativeShape) {
-            return logAbsOneMinusExp(logShapeAtT);
+        return negativeShape ? logAbsOneMinusExp(logShapeAtT) : logOnePlusExp(logShapeAtT);
+    }
+
+    /**
+     * @return log(1 + exp(x))
+     */
+    private static double logOnePlusExp(double x) {
+        if (x > 0.0) {
+            return x + Math.log1p(Math.exp(-x));
         }
-        if (logShapeAtT > 0.0) {
-            return logShapeAtT + Math.log1p(Math.exp(-logShapeAtT));
-        }
-        return Math.log1p(Math.exp(logShapeAtT));
+        return Math.log1p(Math.exp(x));
     }
 
     /**
@@ -310,4 +364,10 @@ public class LogisticGrowth extends ExponentialGrowth {
 
     /** true if c is negative */
     private boolean negativeShape = false;
+
+    /** 1 / (1 + c): N0 as a proportion of the carrying capacity. NaN if c is negative. */
+    private double proportion = 1.0;
+
+    /** log(c / (1 + c)): the log of the rest of that proportion. NaN if c is negative. */
+    private double logRemainder = Double.NEGATIVE_INFINITY;
 }

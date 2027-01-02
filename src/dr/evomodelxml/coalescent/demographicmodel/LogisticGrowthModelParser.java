@@ -48,6 +48,7 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
     public static String GROWTH_RATE = "growthRate";
     public static String DOUBLING_TIME = "doublingTime";
     public static String TIME_50 = "t50";
+    public static String INFLECTION_TIME = "inflectionTime";
     public static String ALPHA = "alpha";
 
     public String getParserName() {
@@ -73,20 +74,24 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
             usingGrowthRate = false;
         }
 
-        cxo = xo.getChild(TIME_50);
+        boolean inflectionTime = xo.getChild(TIME_50) == null;
+        cxo = xo.getChild(inflectionTime ? INFLECTION_TIME : TIME_50);
         Parameter cParam = (Parameter) cxo.getChild(Parameter.class);
 
-        String message = "Logistic growth coalescent model";
-        if (!usingGrowthRate && logSpace) {
-            message += " (doubling time parameterization, population size in log space)";
-        } else if (!usingGrowthRate) {
-            message += " (doubling time parameterization)";
-        } else if (logSpace) {
-            message += " (population size in log space)";
+        String options = "";
+        if (!usingGrowthRate) {
+            options += ", doubling time parameterization";
         }
-        Logger.getLogger("dr.evomodel").info(message + ".");
+        if (inflectionTime) {
+            options += ", inflection time parameterization";
+        }
+        if (logSpace) {
+            options += ", population size in log space";
+        }
+        Logger.getLogger("dr.evomodel").info("Logistic growth coalescent model"
+                + (options.isEmpty() ? "" : " (" + options.substring(2) + ")") + ".");
 
-        return new LogisticGrowthModel(LOGISTIC_GROWTH_MODEL, N0Param, rParam, cParam, 0.5, units, usingGrowthRate, logSpace);
+        return new LogisticGrowthModel(LOGISTIC_GROWTH_MODEL, N0Param, rParam, cParam, 0.5, units, usingGrowthRate, logSpace, inflectionTime);
     }
 
     //************************************************************************
@@ -122,11 +127,20 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
                             new XMLSyntaxRule[]{new ElementRule(Parameter.class)},
                             "This parameter determines the doubling time at peak growth rate.")
             ),
-            new ElementRule(TIME_50,
-                    new XMLSyntaxRule[]{new ElementRule(Parameter.class)},
-                    "This parameter represents the time in the past when the population was half of that which it is" +
-                            "at time zero (not half it's carrying capacity). It is therefore a positive number with " +
-                            "the same units as divergence times. A scale operator is recommended with a starting value " +
-                            "near zero. A lower bound of zero should be employed and an upper bound is recommended.")
+            new XORRule(
+                    new ElementRule(TIME_50,
+                            new XMLSyntaxRule[]{new ElementRule(Parameter.class)},
+                            "This parameter represents the time in the past when the population was half of that which it is" +
+                                    "at time zero (not half it's carrying capacity). It is therefore a positive number with " +
+                                    "the same units as divergence times. A scale operator is recommended with a starting value " +
+                                    "near zero. A lower bound of zero should be employed and an upper bound is recommended."),
+                    new ElementRule(INFLECTION_TIME,
+                            new XMLSyntaxRule[]{new ElementRule(Parameter.class)},
+                            "This parameter represents the time in the past when the population was half of its carrying " +
+                                    "capacity, which is when it was growing fastest. It has the same units as divergence " +
+                                    "times and can have either sign: a negative value is an inflection that is still to " +
+                                    "come, so that the population is in its exponential phase at time zero. A random walk " +
+                                    "operator and a prior with a scale in those units are recommended.")
+            )
     };
 }

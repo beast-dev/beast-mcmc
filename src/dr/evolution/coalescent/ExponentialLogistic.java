@@ -96,6 +96,28 @@ public class ExponentialLogistic extends LogisticGrowth {
         return numerical;
 	}
 
+	// The derivatives inherited from LogisticGrowth and ExponentialGrowth are those of other functions.
+
+	@Override
+	public double getIntensityGradient(double finishTime) {
+		throw notImplemented("getIntensityGradient");
+	}
+
+	@Override
+	public double getIntensitySecondDerivative(double finishTime) {
+		throw notImplemented("getIntensitySecondDerivative");
+	}
+
+	@Override
+	public double getLogDemographicGradient(double finishTime) {
+		throw notImplemented("getLogDemographicGradient");
+	}
+
+	@Override
+	public double getLogDemographicSecondDerivative(double finishTime) {
+		throw notImplemented("getLogDemographicSecondDerivative");
+	}
+
 	public int getNumArguments() {
 		return 5;
 	}

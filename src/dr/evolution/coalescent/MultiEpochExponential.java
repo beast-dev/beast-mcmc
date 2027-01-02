@@ -174,6 +174,12 @@ public class MultiEpochExponential extends ConstantPopulation {
         throw new RuntimeException("Not implemented!");
     }
 
+    // The gradient inherited from ConstantPopulation is that of a constant size.
+    @Override
+    public double getIntensityGradient(double finishTime) {
+        throw notImplemented("getIntensityGradient");
+    }
+
     public int getNumArguments() {
         throw new RuntimeException("Not implemented!");
     }

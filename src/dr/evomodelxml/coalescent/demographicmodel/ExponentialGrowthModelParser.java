@@ -28,7 +28,6 @@
 package dr.evomodelxml.coalescent.demographicmodel;
 
 import dr.evolution.util.Units;
-import dr.evomodel.coalescent.piecewise.ExponentialPopulationSizeModel;
 import dr.evomodel.coalescent.demographicmodel.ExponentialGrowthModel;
 import dr.evoxml.util.XMLUnits;
 import dr.inference.model.Parameter;
@@ -74,21 +73,17 @@ public class ExponentialGrowthModelParser extends AbstractXMLObjectParser {
             usingGrowthRate = false;
         }
 
-        if (logSpace) {
-            if (!usingGrowthRate) {
-                throw new XMLParseException("Doubling time parameterization is not compatible with log population size");
-            }
-            // ExponentialPopulationSizeModel provides a model with N0 in log space
-            Logger.getLogger("dr.evomodel").info("Exponential growth coalescent model (population size in log space).");
-            return new ExponentialPopulationSizeModel(N0Param, rParam, units);
-        } else {
-            if (usingGrowthRate) {
-                Logger.getLogger("dr.evomodel").info("Exponential growth coalescent model.");
-            } else {
-                Logger.getLogger("dr.evomodel").info("Exponential growth coalescent model (doubling time parameterization).");
-            }
-            return new ExponentialGrowthModel(N0Param, rParam, units, usingGrowthRate);
+        String message = "Exponential growth coalescent model";
+        if (!usingGrowthRate && logSpace) {
+            message += " (doubling time parameterization, population size in log space)";
+        } else if (!usingGrowthRate) {
+            message += " (doubling time parameterization)";
+        } else if (logSpace) {
+            message += " (population size in log space)";
         }
+        Logger.getLogger("dr.evomodel").info(message + ".");
+
+        return new ExponentialGrowthModel(EXPONENTIAL_GROWTH_MODEL, N0Param, rParam, units, usingGrowthRate, logSpace);
     }
 
     //************************************************************************

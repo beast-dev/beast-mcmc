@@ -35,6 +35,8 @@ import dr.xml.*;
 
 import java.util.logging.Logger;
 
+import static dr.evomodelxml.coalescent.demographicmodel.ConstantPopulationModelParser.LOG_SPACE;
+
 /**
  * Parses an element from an XMLObject into LogisticGrowthModel.
  */
@@ -57,6 +59,7 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
         Units.Type units = XMLUnits.Utils.getUnitsAttr(xo);
 
         XMLObject cxo = xo.getChild(POPULATION_SIZE);
+        boolean logSpace = cxo.getAttribute(LOG_SPACE, false);
         Parameter N0Param = (Parameter) cxo.getChild(Parameter.class);
 
         boolean usingGrowthRate = true;
@@ -73,13 +76,17 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
         cxo = xo.getChild(TIME_50);
         Parameter cParam = (Parameter) cxo.getChild(Parameter.class);
 
-        if (usingGrowthRate) {
-            Logger.getLogger("dr.evomodel").info("Logistic growth coalescent model.");
-        } else {
-            Logger.getLogger("dr.evomodel").info("Logistic growth coalescent model (doubling time parameterization).");
+        String message = "Logistic growth coalescent model";
+        if (!usingGrowthRate && logSpace) {
+            message += " (doubling time parameterization, population size in log space)";
+        } else if (!usingGrowthRate) {
+            message += " (doubling time parameterization)";
+        } else if (logSpace) {
+            message += " (population size in log space)";
         }
+        Logger.getLogger("dr.evomodel").info(message + ".");
 
-        return new LogisticGrowthModel(N0Param, rParam, cParam, 0.5, units, usingGrowthRate);
+        return new LogisticGrowthModel(LOGISTIC_GROWTH_MODEL, N0Param, rParam, cParam, 0.5, units, usingGrowthRate, logSpace);
     }
 
     //************************************************************************
@@ -101,7 +108,9 @@ public class LogisticGrowthModelParser extends AbstractXMLObjectParser {
     private XMLSyntaxRule[] rules = new XMLSyntaxRule[]{
             XMLUnits.SYNTAX_RULES[0],
             new ElementRule(POPULATION_SIZE,
-                    new XMLSyntaxRule[]{new ElementRule(Parameter.class)},
+                    new XMLSyntaxRule[]{
+                            AttributeRule.newBooleanRule(LOG_SPACE, true, "Is this parameter in log space?"),
+                            new ElementRule(Parameter.class)},
                     "This parameter represents the population size at time 0 (the time of the last tip of the tree)"),
             new XORRule(
 

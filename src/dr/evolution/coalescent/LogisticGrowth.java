@@ -28,12 +28,23 @@
 package dr.evolution.coalescent;
 
 /**
- * This class models logistic growth.
+ * This class models logistic growth:
+ *
+ *     N(t) = N0 (1 + c) / (1 + c exp(rt))
+ *
+ * where t is the time before the present, r the growth rate and c the shape.
+ *
+ * The shape is held as its log. With the time50 parameterization it is about exp(-r * time50), which
+ * is smaller than any double once r * time50 passes 745, and the function was then a constant. The
+ * size and its integral are worked out from the log, so that they overflow only where the true value
+ * does.
  *
  * @author Alexei Drummond
  * @author Andrew Rambaut
  */
 public class LogisticGrowth extends ExponentialGrowth {
+
+    private static final double LOG_2 = Math.log(2.0);
 
     /**
      * Construct demographic model with default settings
@@ -43,15 +54,34 @@ public class LogisticGrowth extends ExponentialGrowth {
         super(units);
     }
 
+    /**
+     * Sets the shape, c. A negative shape is not a logistic, but it is what setTime50 gives for a
+     * time shorter than the doubling time, so its sign is kept.
+     */
     public void setShape(double value) {
-        c = value;
+        logShape = Math.log(Math.abs(value));
+        negativeShape = value < 0.0;
     }
 
     public double getShape() {
-        return c;
+        return negativeShape ? -Math.exp(logShape) : Math.exp(logShape);
     }
 
-    double lowLimit = 0; // 1e-6;
+    /**
+     * Sets the log of the shape, log(c). This is the form in which the shape is held, so a shape too
+     * small to be a double can be set.
+     */
+    public void setLogShape(double value) {
+        logShape = value;
+        negativeShape = false;
+    }
+
+    /**
+     * @return the log of the shape, or NaN if the shape is negative.
+     */
+    public double getLogShape() {
+        return negativeShape ? Double.NaN : logShape;
+    }
 
     /**
      * An alternative parameterization of this model. This
@@ -62,16 +92,27 @@ public class LogisticGrowth extends ExponentialGrowth {
      *		c = (k - 1.0) / (exp(r * tk) - k);
      */
     public void setTime50(double time50) {
-        c = 1.0 / (Math.exp(getGrowthRate() * time50) - 2.0);
+        // c = 1 / (exp(x) - 2)
+        final double x = getGrowthRate() * time50;
+        negativeShape = x < LOG_2;
+        if (negativeShape) {
+            logShape = -Math.log(2.0 - Math.exp(x));
+        } else {
+            logShape = -(x + Math.log1p(-2.0 * Math.exp(-x)));
+        }
     }
 
+    /**
+     * Sets the shape so that the population was the proportion alpha of N0 at the given time:
+     * the general form of setTime50, which is this with alpha = 0.5.
+     */
     public void setShapeFromTimeAtAlpha(double time, double alpha) {
-
-        // New parameterization of logistic shape to be the time at which the
-        // population reached some proportion alpha:
-        double ert = Math.exp(- getGrowthRate() * time);
-        c = ((1.0 - alpha) * ert) / (ert - alpha);
+        // c = (1 - alpha) / (alpha exp(rt) - 1) = (1 - alpha) / (exp(y) - 1)
+        final double y = getGrowthRate() * time + Math.log(alpha);
+        negativeShape = y < 0.0;
+        logShape = Math.log1p(-alpha) - logAbsOneMinusExp(y);
     }
+
     // Implementation of abstract methods
 
     /**
@@ -81,92 +122,35 @@ public class LogisticGrowth extends ExponentialGrowth {
      * @return the value of the demographic function N(t) at time t.
      */
     public double getDemographic(double t) {
-
-        double nZero = getN0();
-        double r = getGrowthRate();
-        double c = getShape();
-
-//		return nZero * (1 + c) / (1 + (c * Math.exp(r*t)));
-//		AER rearranging this to use exp(-rt) may help
-// 		with some overflow situations...
-
-        double expOfMRT = Math.exp(-r * t);
-        return lowLimit + (nZero * (1 + c) * expOfMRT) / (c + expOfMRT);
+        return Math.exp(logSize(t));
     }
 
     public double getLogDemographic(double t) {
-        final double d = getDemographic(t);
-        if( d == 0.0 && lowLimit == 0.0 ) {
-            double nZero = getN0();
-            double r = getGrowthRate();
-            double c = getShape();
-            int sign = c > 0 ? 1 : -1;
-
-            final double v1 = Math.log(c * sign) + r * t;
-            double ld = Math.log(nZero);
-            if( v1 < 600 ) {
-                double v = sign * Math.exp(v1);
-
-                if( c > -1 ) {
-                    ld += Math.log1p(c) - Math.log1p(v);
-                } else {
-                    ld += Math.log((1+c)/(1+v));
-                }
-            } else {
-                 ld += Math.log1p(c) - sign * v1;
-            }
-            return ld;
-        }
-//        if(  ! (Math.abs(Math.log(d) - ld) < 1e-12) ) {
-//           return Math.log(d);
-//        }
-        return Math.log(d);
+        return logSize(t);
     }
+
     /**
      * Returns value of demographic intensity function at time t
      * (= integral 1/N(x) dx from 0 to t).
      */
     public double getIntensity(double t) {
-
-        double nZero = getN0();
-        double r = getGrowthRate();
-        double c = getShape();
-
-        double ert = Math.exp(r * t);
-        if( lowLimit == 0 ) {
-       // double emrt = Math.exp(-r * t);
-          return (c * (ert - 1)/r + t)  / ((1+c) * nZero);
-        }
-        double z = lowLimit;
-        return (r*t*z + (1 + c)*nZero*Math.log(nZero + c*nZero + z + c*ert*z))/(r*z*(nZero + c*nZero + z));
+        return integral(0.0, t);
     }
 
     @Override
     public double getIntensityGradient(double finishTime) {
-        final double nZero = getN0();
-        final double r = getGrowthRate();
-        final double c = getShape();
-
-        double ert = Math.exp(r * finishTime);
-        if( lowLimit == 0 ) {
-            return (c * ert + 1.0) / ((1+c) * nZero);
-        }
-        final double z = lowLimit;
-        return (1.0 + (1 + c)*nZero/(nZero + c*nZero + z + c*ert*z) * (c * ert))/(nZero + c*nZero + z);
+        // 1 / N(t)
+        return Math.exp(-logSize(finishTime));
     }
 
     @Override
     public double getLogDemographicGradient(double finishTime) {
-        final double d = getDemographic(finishTime);
-        final double nZero = getN0();
+        // -r c exp(rt) / (1 + c exp(rt))
         final double r = getGrowthRate();
-        final double c = getShape();
-        final double expOfMRT = Math.exp(-r * finishTime);
-
-        final double result = d == 0.0 ? 0.0 : -nZero * (1.0 + c) * c * r * expOfMRT / (d * (c + expOfMRT) * (c + expOfMRT));
-
-        return result;
+        final double e = Math.exp(-(logShape + r * finishTime));
+        return -r / (1.0 + (negativeShape ? -e : e));
     }
+
     /**
      * Returns value of demographic intensity function at time t
      * (= integral 1/N(x) dx from 0 to t).
@@ -177,55 +161,7 @@ public class LogisticGrowth extends ExponentialGrowth {
     }
 
     public double getIntegral(double start, double finish) {
-        if( lowLimit > 0 ) {
-            double v1 = getNumericalIntegral(start, finish);
-            final double v2 = getIntensity(finish) - getIntensity(start);
-            return v2;
-        }
-        double intervalLength = finish - start;
-
-        double nZero = getN0();
-        double r = getGrowthRate();
-        double c = getShape();
-        double expOfMinusRT = Math.exp(-r * start);
-        double expOfMinusRG = Math.exp(-r * intervalLength);
-
-        double term1 = nZero * (1.0 + c);
-        if (term1 == 0.0) {
-            return Double.POSITIVE_INFINITY;
-        }
-
-        double term2 = c * (1.0 - expOfMinusRG);
-
-        double term3 = (term1 * expOfMinusRT) * r * expOfMinusRG;
-        double term2over3;
-        if (term3 == 0.0) {
-            double l1 = expOfMinusRG < 1e-8 ?  -r * intervalLength : Math.log1p(expOfMinusRG);
-            final int sign = c > 0 ? 1 : -1;
-            term2over3 = (sign/term1) * Math.exp(l1 + r * start + Math.log(c*sign) - Math.log(r));
-
-           // throw new RuntimeException("Infinite integral!");
-        } else {
-//            if (term3 != 0.0 && term2 == 0.0) {
-//                term2over3 = 0.0;
-//            } else if (term3 == 0.0 && term2 == 0.0) {
-//                throw new RuntimeException("term3 and term2 are both zeros. N0=" + getN0() + " growthRate=" + getGrowthRate() + "c=" + c);
-//            } else {
-                term2over3 = term2 / term3;
-//            }
-        }
-
-        final double term5 = intervalLength / term1;
-
-//        double v0 = 1/term1 * (finish + c * (Math.exp(r*finish) - 1) /r);
-//        double v1 = 1/term1 * (start + c * (Math.exp(r*start) - 1) /r);
-//        double v =  1/term1 * ((finish + c * (Math.exp(r*finish) - 1) /r)  - (start + c * (Math.exp(r*start) - 1) /r));
-//        double v2 = 1/term1 * ((finish-start) + (c * (Math.exp(r*finish) - 1) /r)  - (c * (Math.exp(r*start) - 1) /r));
-//        double v3 = 1/term1 * ((finish-start) + (c/r)* ( Math.exp(r*finish) - 1)   - (c/r) * (Math.exp(r*start) - 1) );
-//        double v4 =  1/term1 * ((finish-start) + (c/r) * (Math.exp(r*finish) - Math.exp(r*start) ) );
-       // double v = ( (c * (Math.exp(r*finish) - Math.exp(r*start)) / r) + (start - finish)) / term1;
-
-        return term5 + term2over3;
+        return integral(start, finish);
     }
 
     // The second derivatives inherited from ExponentialGrowth are those of the exponential alone.
@@ -297,7 +233,8 @@ public class LogisticGrowth extends ExponentialGrowth {
         LogisticGrowth df = new LogisticGrowth(getUnits());
         df.setN0(getN0());
         df.setGrowthRate(getGrowthRate());
-        df.c = c;
+        df.logShape = logShape;
+        df.negativeShape = negativeShape;
 
         return df;
     }
@@ -306,5 +243,71 @@ public class LogisticGrowth extends ExponentialGrowth {
     // private stuff
     //
 
-    private double c;
+    /**
+     * log N(t) = log N0 + log|1 + c| - log|1 + c exp(rt)|
+     *
+     * @return the log of the size, or NaN where a negative shape makes the size negative
+     */
+    private double logSize(double t) {
+        final double logShapeAtT = logShape + getGrowthRate() * t;
+        if (negativeShape && (logShape > 0.0) != (logShapeAtT > 0.0)) {
+            // 1 + c and 1 + c exp(rt) have different signs
+            return Double.NaN;
+        }
+        return getLogN0() + logAbsOnePlusShape(logShape) - logAbsOnePlusShape(logShapeAtT);
+    }
+
+    /**
+     * The integral of 1/N(x) between start and finish:
+     *
+     *     (finish - start + c (exp(r finish) - exp(r start)) / r) / (N0 (1 + c))
+     */
+    private double integral(double start, double finish) {
+        final double duration = finish - start;
+        if (duration == 0.0) {
+            return 0.0;
+        }
+
+        final double scale = getN0() * (1.0 + getShape());
+        if (scale == 0.0) {
+            return Double.POSITIVE_INFINITY;
+        }
+
+        final double r = getGrowthRate();
+
+        // |c| (exp(r finish) - exp(r start)) / r, with the shape in the exponent so that a small one is not lost
+        final double growth = Math.exp(logShape + r * finish) * (r == 0.0 ? duration : -Math.expm1(-r * duration) / r);
+
+        return (duration + (negativeShape ? -growth : growth)) / scale;
+    }
+
+    /**
+     * @param logShapeAtT log|c| + rt
+     * @return log|1 + c exp(rt)|, for the sign of this shape
+     */
+    private double logAbsOnePlusShape(double logShapeAtT) {
+        if (negativeShape) {
+            return logAbsOneMinusExp(logShapeAtT);
+        }
+        if (logShapeAtT > 0.0) {
+            return logShapeAtT + Math.log1p(Math.exp(-logShapeAtT));
+        }
+        return Math.log1p(Math.exp(logShapeAtT));
+    }
+
+    /**
+     * @return log|1 - exp(x)|
+     */
+    private static double logAbsOneMinusExp(double x) {
+        if (x > 0.0) {
+            return x + Math.log1p(-Math.exp(-x));
+        }
+        return Math.log(-Math.expm1(x));
+    }
+
+    /** log|c|: minus infinity is a shape of zero, which is a constant population */
+    private double logShape = Double.NEGATIVE_INFINITY;
+
+    /** true if c is negative */
+    private boolean negativeShape = false;
 }

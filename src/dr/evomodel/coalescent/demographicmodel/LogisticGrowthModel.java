@@ -65,13 +65,25 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
      */
     public LogisticGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter, Parameter shapeParameter, double alpha, Type units, boolean usingGrowthRate) {
 
+        this(name, N0Parameter, growthRateParameter, shapeParameter, alpha, units, usingGrowthRate, false);
+    }
+
+    /**
+     * Construct demographic model with default settings
+     *
+     * @param logSpace true if N0Parameter is the log of the population size
+     */
+    public LogisticGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter, Parameter shapeParameter, double alpha, Type units, boolean usingGrowthRate, boolean logSpace) {
+
         super(name);
 
         logisticGrowth = new LogisticGrowth(units);
 
         this.N0Parameter = N0Parameter;
+        this.logSpace = logSpace;
         addVariable(N0Parameter);
-        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY, 0.0, 1));
+        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY,
+                logSpace ? Double.NEGATIVE_INFINITY : 0.0, 1));
 
         this.growthRateParameter = growthRateParameter;
         addVariable(growthRateParameter);
@@ -92,7 +104,11 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
 
     public DemographicFunction getDemographicFunction() {
 
-        logisticGrowth.setN0(N0Parameter.getParameterValue(0));
+        if (logSpace) {
+            logisticGrowth.setLogN0(N0Parameter.getParameterValue(0));
+        } else {
+            logisticGrowth.setN0(N0Parameter.getParameterValue(0));
+        }
 
         if (usingGrowthRate) {
             double r = growthRateParameter.getParameterValue(0);
@@ -117,6 +133,7 @@ public class LogisticGrowthModel extends DemographicModel implements Citable {
     double alpha = 0.5;
     LogisticGrowth logisticGrowth = null;
     boolean usingGrowthRate = true;
+    private final boolean logSpace;
 
     @Override
     public Citation.Category getCategory() {

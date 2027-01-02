@@ -62,6 +62,14 @@ public class ConstLogistic extends LogisticGrowth {
 	}
 
 	/**
+	 * The log inherited from LogisticGrowth is that of the logistic alone.
+	 */
+	@Override
+	public double getLogDemographic(double t) {
+		return Math.log(getDemographic(t));
+	}
+
+	/**
 	 * Returns value of demographic intensity function at time t
 	 * (= integral 1/N(x) dx from 0 to t).
 	 */

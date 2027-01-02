@@ -1,0 +1,382 @@
+<?xml version="1.0" standalone="yes"?>
+
+<!--
+    Population size in log space (logSpace="true" on populationSize) for constantSize, exponentialGrowth and
+    logisticGrowth, and logisticGrowth at a growth rate where exp(growthRate * t50) overflows.
+
+    The models come in pairs: the same model with the natural population size and with its log. Both must give
+    the expected coalescent likelihood. The expected values were computed outside BEAST, in 60-digit decimal
+    arithmetic, from the closed forms of the integral of 1/N(t).
+-->
+<beast>
+
+    <taxa id="taxa">
+        <taxon id="a"/>
+        <taxon id="b"/>
+        <taxon id="c"/>
+        <taxon id="d"/>
+        <taxon id="e"/>
+        <taxon id="f"/>
+    </taxa>
+
+    <!-- Four tips at time 0, coalescences at 0.4, 0.9 and 1.5 -->
+    <newick id="startingTree" usingDates="false">((a:0.4,b:0.4):1.1,(c:0.9,d:0.9):0.6);</newick>
+
+    <treeModel id="treeModel">
+        <tree idref="startingTree"/>
+        <rootHeight>
+            <parameter id="treeModel.rootHeight"/>
+        </rootHeight>
+        <nodeHeights internalNodes="true">
+            <parameter id="treeModel.internalNodeHeights"/>
+        </nodeHeights>
+        <nodeHeights internalNodes="true" rootNode="true">
+            <parameter id="treeModel.allInternalNodeHeights"/>
+        </nodeHeights>
+    </treeModel>
+
+    <!-- Six tips at time 0, coalescences at 7.9, 8.6, 9.2, 9.5 and 9.8: both sides of a t50 of 9.5 -->
+    <newick id="deepStartingTree" usingDates="false">(((((a:7.9,b:7.9):0.7,c:8.6):0.6,d:9.2):0.3,e:9.5):0.3,f:9.8);</newick>
+
+    <treeModel id="deepTreeModel">
+        <tree idref="deepStartingTree"/>
+        <rootHeight>
+            <parameter id="deepTreeModel.rootHeight"/>
+        </rootHeight>
+        <nodeHeights internalNodes="true">
+            <parameter id="deepTreeModel.internalNodeHeights"/>
+        </nodeHeights>
+        <nodeHeights internalNodes="true" rootNode="true">
+            <parameter id="deepTreeModel.allInternalNodeHeights"/>
+        </nodeHeights>
+    </treeModel>
+
+
+    <!-- Constant size: N = 2, and log N = log 2 -->
+
+    <constantSize id="constant" units="years">
+        <populationSize>
+            <parameter id="constant.popSize" value="2.0"/>
+        </populationSize>
+    </constantSize>
+
+    <constantSize id="constant.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="constant.logPopSize" value="0.6931471805599453"/>
+        </populationSize>
+    </constantSize>
+
+    <coalescentLikelihood id="coalescent.constant">
+        <model>
+            <constantSize idref="constant"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.constant.log">
+        <model>
+            <constantSize idref="constant.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check constant size with natural and log population size
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.constant"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.constant.log"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -4.329441541679836
+        </expected>
+    </assertEqual>
+
+
+    <!-- Exponential growth: N0 = 2, growth rate 0.5 -->
+
+    <exponentialGrowth id="exponential" units="years">
+        <populationSize>
+            <parameter id="exponential.popSize" value="2.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="exponential.growthRate" value="0.5"/>
+        </growthRate>
+    </exponentialGrowth>
+
+    <exponentialGrowth id="exponential.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="exponential.logPopSize" value="0.6931471805599453"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="exponential.log.growthRate" value="0.5"/>
+        </growthRate>
+    </exponentialGrowth>
+
+    <coalescentLikelihood id="coalescent.exponential">
+        <model>
+            <exponentialGrowth idref="exponential"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.exponential.log">
+        <model>
+            <exponentialGrowth idref="exponential.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <!-- The same growth as a doubling time of log(2) / 0.5 -->
+
+    <exponentialGrowth id="exponentialDoubling" units="years">
+        <populationSize>
+            <parameter id="exponentialDoubling.popSize" value="2.0"/>
+        </populationSize>
+        <doublingTime>
+            <parameter id="exponentialDoubling.doublingTime" value="1.3862943611198906"/>
+        </doublingTime>
+    </exponentialGrowth>
+
+    <exponentialGrowth id="exponentialDoubling.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="exponentialDoubling.logPopSize" value="0.6931471805599453"/>
+        </populationSize>
+        <doublingTime>
+            <parameter id="exponentialDoubling.log.doublingTime" value="1.3862943611198906"/>
+        </doublingTime>
+    </exponentialGrowth>
+
+    <coalescentLikelihood id="coalescent.exponentialDoubling">
+        <model>
+            <exponentialGrowth idref="exponentialDoubling"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.exponentialDoubling.log">
+        <model>
+            <exponentialGrowth idref="exponentialDoubling.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check exponential growth (growth rate and doubling time) with natural and log population size
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.exponential"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.exponential.log"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.exponentialDoubling"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.exponentialDoubling.log"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -3.597274203753358
+        </expected>
+    </assertEqual>
+
+
+    <!-- Logistic growth: N0 = 2, growth rate 0.5, t50 = 0.8 -->
+
+    <logisticGrowth id="logistic" units="years">
+        <populationSize>
+            <parameter id="logistic.popSize" value="2.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logistic.growthRate" value="0.5"/>
+        </growthRate>
+        <t50>
+            <parameter id="logistic.t50" value="0.8"/>
+        </t50>
+    </logisticGrowth>
+
+    <logisticGrowth id="logistic.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="logistic.logPopSize" value="0.6931471805599453"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logistic.log.growthRate" value="0.5"/>
+        </growthRate>
+        <t50>
+            <parameter id="logistic.log.t50" value="0.8"/>
+        </t50>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logistic">
+        <model>
+            <logisticGrowth idref="logistic"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logistic.log">
+        <model>
+            <logisticGrowth idref="logistic.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <!-- The same growth as a doubling time of log(2) / 0.5 -->
+
+    <logisticGrowth id="logisticDoubling" units="years">
+        <populationSize>
+            <parameter id="logisticDoubling.popSize" value="2.0"/>
+        </populationSize>
+        <doublingTime>
+            <parameter id="logisticDoubling.doublingTime" value="1.3862943611198906"/>
+        </doublingTime>
+        <t50>
+            <parameter id="logisticDoubling.t50" value="0.8"/>
+        </t50>
+    </logisticGrowth>
+
+    <logisticGrowth id="logisticDoubling.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="logisticDoubling.logPopSize" value="0.6931471805599453"/>
+        </populationSize>
+        <doublingTime>
+            <parameter id="logisticDoubling.log.doublingTime" value="1.3862943611198906"/>
+        </doublingTime>
+        <t50>
+            <parameter id="logisticDoubling.log.t50" value="0.8"/>
+        </t50>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logisticDoubling">
+        <model>
+            <logisticGrowth idref="logisticDoubling"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logisticDoubling.log">
+        <model>
+            <logisticGrowth idref="logisticDoubling.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="treeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-10" toleranceType="absolute" verbose="true">
+        <message>
+            Check logistic growth (growth rate and doubling time) with natural and log population size
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logistic"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logistic.log"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticDoubling"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticDoubling.log"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -3.362462963140361
+        </expected>
+    </assertEqual>
+
+
+    <!--
+        Logistic growth at a high growth rate: N0 = 1000, growth rate 75, t50 = 9.5, so exp(growthRate * t50)
+        is beyond the range of a double. The shape used to underflow to 0, which left a constant population of
+        1000 and a likelihood of -34.669.
+    -->
+
+    <logisticGrowth id="logisticHighRate" units="years">
+        <populationSize>
+            <parameter id="logisticHighRate.popSize" value="1000.0"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticHighRate.growthRate" value="75.0"/>
+        </growthRate>
+        <t50>
+            <parameter id="logisticHighRate.t50" value="9.5"/>
+        </t50>
+    </logisticGrowth>
+
+    <logisticGrowth id="logisticHighRate.log" units="years">
+        <populationSize logSpace="true">
+            <parameter id="logisticHighRate.logPopSize" value="6.907755278982137"/>
+        </populationSize>
+        <growthRate>
+            <parameter id="logisticHighRate.log.growthRate" value="75.0"/>
+        </growthRate>
+        <t50>
+            <parameter id="logisticHighRate.log.t50" value="9.5"/>
+        </t50>
+    </logisticGrowth>
+
+    <coalescentLikelihood id="coalescent.logisticHighRate">
+        <model>
+            <logisticGrowth idref="logisticHighRate"/>
+        </model>
+        <populationTree>
+            <treeModel idref="deepTreeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <coalescentLikelihood id="coalescent.logisticHighRate.log">
+        <model>
+            <logisticGrowth idref="logisticHighRate.log"/>
+        </model>
+        <populationTree>
+            <treeModel idref="deepTreeModel"/>
+        </populationTree>
+    </coalescentLikelihood>
+
+    <assertEqual tolerance="1e-11" toleranceType="relative" verbose="true">
+        <message>
+            Check logistic growth at a high growth rate with natural and log population size
+        </message>
+        <actual regex="likelihood:\s+(.*)\n">
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticHighRate"/>
+            </likelihood>
+            <likelihood>
+                <coalescentLikelihood idref="coalescent.logisticHighRate.log"/>
+            </likelihood>
+        </actual>
+        <expected>
+            -78818.43679619122
+        </expected>
+    </assertEqual>
+
+</beast>

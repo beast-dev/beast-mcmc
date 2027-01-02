@@ -55,20 +55,36 @@ public class ConstantPopulationModel extends DemographicModel {
      */
     public ConstantPopulationModel(String name, Parameter N0Parameter, Type units) {
 
+        this(name, N0Parameter, units, false);
+    }
+
+    /**
+     * Construct demographic model with default settings
+     *
+     * @param logSpace true if N0Parameter is the log of the population size
+     */
+    public ConstantPopulationModel(String name, Parameter N0Parameter, Type units, boolean logSpace) {
+
         super(name);
 
         constantPopulation = new ConstantPopulation(units);
 
         this.N0Parameter = N0Parameter;
+        this.logSpace = logSpace;
         addVariable(N0Parameter);
-        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY, 0.0, 1));
+        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY,
+                logSpace ? Double.NEGATIVE_INFINITY : 0.0, 1));
         setUnits(units);
     }
 
     // general functions
 
     public DemographicFunction getDemographicFunction() {
-        constantPopulation.setN0(N0Parameter.getParameterValue(0));
+        if (logSpace) {
+            constantPopulation.setLogN0(N0Parameter.getParameterValue(0));
+        } else {
+            constantPopulation.setN0(N0Parameter.getParameterValue(0));
+        }
         return constantPopulation;
     }
 
@@ -77,5 +93,6 @@ public class ConstantPopulationModel extends DemographicModel {
     //
 
     private Parameter N0Parameter;
+    private final boolean logSpace;
     private ConstantPopulation constantPopulation = null;
 }

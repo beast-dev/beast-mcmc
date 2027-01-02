@@ -60,13 +60,26 @@ public class ExponentialGrowthModel extends DemographicModel {
     public ExponentialGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter,
                                   Type units, boolean usingGrowthRate) {
 
+        this(name, N0Parameter, growthRateParameter, units, usingGrowthRate, false);
+    }
+
+    /**
+     * Construct demographic model with default settings
+     *
+     * @param logSpace true if N0Parameter is the log of the population size
+     */
+    public ExponentialGrowthModel(String name, Parameter N0Parameter, Parameter growthRateParameter,
+                                  Type units, boolean usingGrowthRate, boolean logSpace) {
+
         super(name);
 
         exponentialGrowth = new ExponentialGrowth(units);
 
         this.N0Parameter = N0Parameter;
+        this.logSpace = logSpace;
         addVariable(N0Parameter);
-        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY, 0.0, 1));
+        N0Parameter.addBounds(new Parameter.DefaultBounds(Double.POSITIVE_INFINITY,
+                logSpace ? Double.NEGATIVE_INFINITY : 0.0, 1));
 
         this.growthRateParameter = growthRateParameter;
         addVariable(growthRateParameter);
@@ -81,7 +94,11 @@ public class ExponentialGrowthModel extends DemographicModel {
     // general functions
 
     public DemographicFunction getDemographicFunction() {
-        exponentialGrowth.setN0(N0Parameter.getParameterValue(0));
+        if (logSpace) {
+            exponentialGrowth.setLogN0(N0Parameter.getParameterValue(0));
+        } else {
+            exponentialGrowth.setN0(N0Parameter.getParameterValue(0));
+        }
 
         if (usingGrowthRate) {
             double r = growthRateParameter.getParameterValue(0);
@@ -101,4 +118,5 @@ public class ExponentialGrowthModel extends DemographicModel {
     Parameter growthRateParameter = null;
     ExponentialGrowth exponentialGrowth = null;
     boolean usingGrowthRate = true;
+    private final boolean logSpace;
 }

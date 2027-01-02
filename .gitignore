@@ -8,8 +8,8 @@ dist/
 out/
 packaging_tools/**/.*
 Testing/
-tests
 /test*
+!tests/
 examples/**/.*
 benchmarking
 problem_cases

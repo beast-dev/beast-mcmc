@@ -299,6 +299,267 @@ public class DemographicFunctionTest extends TestCase {
         }
     }
 
+    /**
+     * getLogDemographic is the log of the function's own size. LogisticGrowth has a closed form for the
+     * log, which its subclasses must not inherit.
+     */
+    public void testLogDemographic() {
+        for (Map.Entry<String, DemographicFunction> entry : functions.entrySet()) {
+            final DemographicFunction function = entry.getValue();
+            for (double t : TIMES) {
+                assertEquals(entry.getKey() + ".getLogDemographic(" + t + ")",
+                        Math.log(function.getDemographic(t)), function.getLogDemographic(t), 1.0E-13);
+            }
+        }
+    }
+
+    /**
+     * setLogN0 is setN0 of the exponential, for every subclass of ConstantPopulation, including one that
+     * keeps its own N0 (LinearGrowth).
+     */
+    public void testLogN0() {
+        ConstantPopulation constant = new ConstantPopulation(UNITS);
+
+        ExponentialGrowth exponential = new ExponentialGrowth(UNITS);
+        exponential.setGrowthRate(0.5);
+
+        LogisticGrowth logistic = new LogisticGrowth(UNITS);
+        logistic.setGrowthRate(0.5);
+        logistic.setShape(1.0);
+
+        LinearGrowth linear = new LinearGrowth(UNITS);
+
+        for (ConstantPopulation function : new ConstantPopulation[]{constant, exponential, logistic, linear}) {
+            final String name = function.getClass().getSimpleName();
+
+            function.setLogN0(Math.log(2.0));
+            assertEquals(name + ".getN0()", 2.0, function.getN0(), 1.0E-14);
+            assertEquals(name + ".getLogN0()", Math.log(2.0), function.getLogN0(), 1.0E-14);
+
+            function.setN0(3.0);
+            assertEquals(name + ".getLogN0()", Math.log(3.0), function.getLogN0(), 1.0E-14);
+
+            function.setLogN0(Math.log(2.0));
+        }
+
+        // with the log set, each is the function of setUp, which has N0 = 2
+        for (ConstantPopulation function : new ConstantPopulation[]{constant, exponential, logistic}) {
+            final String name = function.getClass().getSimpleName();
+            final DemographicFunction natural = functions.get(name);
+            for (double[] interval : INTERVALS) {
+                final double expected = natural.getIntegral(interval[0], interval[1]);
+                assertEquals(name + ".getIntegral(" + interval[0] + ", " + interval[1] + ")",
+                        expected, function.getIntegral(interval[0], interval[1]), 1.0E-14 * expected);
+                assertEquals(name + ".getDemographic(" + interval[1] + ")",
+                        natural.getDemographic(interval[1]), function.getDemographic(interval[1]), 1.0E-14);
+            }
+        }
+    }
+
+    /**
+     * The shape of the logistic is held as its log: setLogShape and setShape are the same function, a
+     * negative shape keeps its sign, and a shape of zero (the default) is a constant population.
+     */
+    public void testLogisticLogShape() {
+        LogisticGrowth natural = logistic(2.0, 0.5);
+        natural.setShape(0.3);
+
+        LogisticGrowth log = logistic(2.0, 0.5);
+        log.setLogShape(Math.log(0.3));
+
+        assertEquals(0.3, log.getShape(), 1.0E-15);
+        assertEquals(Math.log(0.3), log.getLogShape(), 0.0);
+        assertEquals(0.3, natural.getShape(), 1.0E-15);
+        assertEquals(Math.log(0.3), natural.getLogShape(), 1.0E-15);
+
+        for (double[] interval : INTERVALS) {
+            assertEquals(natural.getIntegral(interval[0], interval[1]), log.getIntegral(interval[0], interval[1]), 0.0);
+            assertEquals(natural.getDemographic(interval[1]), log.getDemographic(interval[1]), 0.0);
+        }
+
+        natural.setShape(-1.5);
+        assertEquals(-1.5, natural.getShape(), 1.0E-15);
+        assertTrue(Double.isNaN(natural.getLogShape()));
+
+        LogisticGrowth copy = (LogisticGrowth) natural.getCopy();
+        assertEquals(-1.5, copy.getShape(), 1.0E-15);
+        assertEquals(natural.getDemographic(1.0), copy.getDemographic(1.0), 0.0);
+
+        // no shape set: it is zero, as it was when the shape was held as c
+        LogisticGrowth constant = logistic(2.0, 0.5);
+        assertEquals(0.0, constant.getShape(), 0.0);
+        assertEquals(2.0, constant.getDemographic(3.0), 1.0E-14);
+        assertEquals(1.0, constant.getIntegral(1.0, 3.0), 1.0E-14);
+
+        constant.setShape(0.0);
+        assertEquals(0.0, constant.getShape(), 0.0);
+        assertEquals(2.0, constant.getDemographic(3.0), 1.0E-14);
+    }
+
+    /**
+     * In the ordinary range the logistic is the closed form that it had when the shape was held as c:
+     * N(t) = N0 (1 + c) exp(-rt) / (c + exp(-rt)), with c = 1 / (exp(r time50) - 2). This includes a
+     * time50 shorter than the doubling time (r time50 below log 2), which gives a negative shape.
+     */
+    public void testLogisticAgainstNaturalFormula() {
+        for (double N0 : new double[]{0.5, 2.0, 1.0E4}) {
+            for (double r : new double[]{0.01, 0.5, 5.0}) {
+                for (double x : new double[]{0.2, 0.5, 1.0, 3.0, 8.0, 12.0}) {
+                    final double time50 = x / r;
+
+                    LogisticGrowth logistic = logistic(N0, r);
+                    logistic.setTime50(time50);
+
+                    final double c = 1.0 / (Math.exp(r * time50) - 2.0);
+                    final String name = "N0 = " + N0 + ", r = " + r + ", r time50 = " + x;
+
+                    assertEquals(name + ": shape", c, logistic.getShape(), 1.0E-13 * Math.abs(c));
+
+                    // where the size is half N0
+                    assertEquals(name + ": size at time50", 0.5 * N0, logistic.getDemographic(time50), 1.0E-12 * N0);
+
+                    final double[] times = {0.0, 0.3 * time50, 0.9 * time50, 1.4 * time50, 2.0 * time50};
+                    for (int i = 1; i < times.length; i++) {
+                        final double start = times[i - 1];
+                        final double finish = times[i];
+
+                        final double size = N0 * (1.0 + c) * Math.exp(-r * finish) / (c + Math.exp(-r * finish));
+                        assertEquals(name + ": size at " + finish, size, logistic.getDemographic(finish),
+                                1.0E-12 * size);
+                        assertEquals(name + ": log size at " + finish, Math.log(size), logistic.getLogDemographic(finish),
+                                1.0E-12);
+
+                        final double integral = (c * (Math.exp(r * finish) - Math.exp(r * start)) / r + finish - start)
+                                / ((1.0 + c) * N0);
+                        assertEquals(name + ": integral over " + start + ", " + finish, integral,
+                                logistic.getIntegral(start, finish), 1.0E-12 * integral);
+                        assertEquals(name + ": intensity at " + finish,
+                                (c * (Math.exp(r * finish) - 1.0) / r + finish) / ((1.0 + c) * N0),
+                                logistic.getIntensity(finish), 1.0E-12 * logistic.getIntensity(finish));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * With the time50 parameterization the shape is about exp(-r time50). When r time50 passed 710 the
+     * exponential overflowed, the shape was zero and the function was a constant N0: for the tree here, a
+     * log likelihood of -34.67 at r = 75, which is that of a constant 1000.
+     *
+     * The function is compared with the same logistic started at time50, where its size is N0 / 2 and its
+     * shape is an ordinary number, and the log likelihood with values worked out in 60-digit arithmetic.
+     * Those are for the decimal times below and not for the doubles nearest to them, which moves the 13th
+     * digit when r is this large.
+     */
+    public void testLogisticAtHighGrowthRate() {
+        final double N0 = 1000.0;
+        final double time50 = 9.5;
+        final double[] coalescentTimes = {7.9, 8.6, 9.2, 9.5, 9.8};
+
+        final double[][] expected = {
+                {20.0, -27.991249640335796},
+                {74.0, -59182.349443118630},
+                {75.0, -78818.436796191221},
+                {78.0, -186389.27409298188},
+                {200.0, -5.7100369490784214E20}
+        };
+
+        for (double[] rateAndLogLikelihood : expected) {
+            final double r = rateAndLogLikelihood[0];
+
+            LogisticGrowth logistic = logistic(N0, r);
+            logistic.setTime50(time50);
+
+            LogisticGrowth rebased = logistic(0.5 * N0, r);
+            rebased.setShape(1.0 / (1.0 - 2.0 * Math.exp(-r * time50)));
+
+            double start = 0.0;
+            for (double time : coalescentTimes) {
+                final double integral = rebased.getIntegral(start - time50, time - time50);
+                assertEquals("r = " + r + ": integral over " + start + ", " + time, integral,
+                        logistic.getIntegral(start, time), 1.0E-9 * integral);
+                assertEquals("r = " + r + ": log size at " + time, rebased.getLogDemographic(time - time50),
+                        logistic.getLogDemographic(time), 1.0E-9);
+                start = time;
+            }
+
+            // the rebased function is in the ordinary range, where its integral can be checked by quadrature
+            final double quadrature = quadrature(rebased, -0.3, 0.3);
+            assertEquals("r = " + r + ": rebased integral", quadrature, rebased.getIntegral(-0.3, 0.3),
+                    QUADRATURE_TOLERANCE * quadrature);
+
+            assertEquals("r = " + r + ": log likelihood", rateAndLogLikelihood[1],
+                    coalescentLogLikelihood(logistic, 6, coalescentTimes), 1.0E-11 * Math.abs(rateAndLogLikelihood[1]));
+        }
+    }
+
+    /**
+     * Far enough into the past the integral is larger than any double. It is then infinite, where an
+     * underflow branch used to return a small number (377 over [0, 760] here), and an interval of no
+     * length is still zero.
+     */
+    public void testLogisticIntegralOverLongInterval() {
+        LogisticGrowth logistic = logistic(2.0, 1.0);
+        logistic.setTime50(5.0);
+
+        final double c = 1.0 / (Math.exp(5.0) - 2.0);
+
+        // c exp(700) / (N0 (1 + c)): the length of the interval is lost in it
+        assertEquals(Math.log(c) + 700.0 - Math.log(2.0 * (1.0 + c)), Math.log(logistic.getIntegral(0.0, 700.0)), 1.0E-12);
+
+        assertEquals(Double.POSITIVE_INFINITY, logistic.getIntegral(0.0, 760.0), 0.0);
+        assertEquals(Double.POSITIVE_INFINITY, logistic.getIntegral(0.0, 2000.0), 0.0);
+        assertEquals(Double.POSITIVE_INFINITY, logistic.getIntegral(790.0, 800.0), 0.0);
+        assertEquals(0.0, logistic.getIntegral(2000.0, 2000.0), 0.0);
+
+        // and the size there is small, not zero or negative
+        assertEquals(Math.log(2.0 * (1.0 + c)) - Math.log(c) - 2000.0, logistic.getLogDemographic(2000.0), 1.0E-9);
+    }
+
+    /**
+     * setShapeFromTimeAtAlpha gives the shape for which the size at the time is alpha N0, and setTime50 is
+     * that with alpha = 0.5.
+     */
+    public void testLogisticShapeFromTimeAtAlpha() {
+        for (double alpha : new double[]{0.1, 0.5, 0.9}) {
+            LogisticGrowth logistic = logistic(2.0, 0.5);
+            logistic.setShapeFromTimeAtAlpha(4.0, alpha);
+            assertEquals("alpha = " + alpha, alpha * 2.0, logistic.getDemographic(4.0), 1.0E-13);
+        }
+
+        LogisticGrowth atAlpha = logistic(2.0, 0.5);
+        atAlpha.setShapeFromTimeAtAlpha(4.0, 0.5);
+
+        LogisticGrowth atTime50 = logistic(2.0, 0.5);
+        atTime50.setTime50(4.0);
+
+        assertEquals(atTime50.getLogShape(), atAlpha.getLogShape(), 1.0E-13);
+    }
+
+    private static LogisticGrowth logistic(double N0, double growthRate) {
+        LogisticGrowth logistic = new LogisticGrowth(UNITS);
+        logistic.setN0(N0);
+        logistic.setGrowthRate(growthRate);
+        return logistic;
+    }
+
+    /**
+     * The log likelihood of a tree whose tips are all at time zero, as CoalescentLikelihood works it out.
+     */
+    private static double coalescentLogLikelihood(DemographicFunction function, int tipCount, double[] coalescentTimes) {
+        double logLikelihood = 0.0;
+        double start = 0.0;
+        int lineageCount = tipCount;
+        for (double time : coalescentTimes) {
+            logLikelihood -= 0.5 * lineageCount * (lineageCount - 1) * function.getIntegral(start, time);
+            logLikelihood -= function.getLogDemographic(time);
+            start = time;
+            lineageCount--;
+        }
+        return logLikelihood;
+    }
+
     private void checkDerivatives(String name, final DemographicFunction function, boolean mayRefuse) {
         for (double t : TIMES) {
             final double inverseBefore = 1.0 / function.getDemographic(t - H);

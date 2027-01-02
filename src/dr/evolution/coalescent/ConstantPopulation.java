@@ -66,6 +66,18 @@ public class ConstantPopulation extends DemographicFunction.Abstract
      */
 	public void setN0(double N0) { this.N0 = N0; }
 
+	/**
+	 * @return the log of the initial population size.
+	 */
+	public double getLogN0() { return Math.log(getN0()); }
+
+	/**
+	 * sets the initial population size from its log: the same as setN0(exp(logN0)), for a model
+	 * whose parameter is the log of the size.
+	 * @param logN0 the log of the new size
+	 */
+	public void setLogN0(double logN0) { setN0(Math.exp(logN0)); }
+
 		
 	// Implementation of abstract methods
 	

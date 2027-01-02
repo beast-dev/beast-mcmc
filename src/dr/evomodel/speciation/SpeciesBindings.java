@@ -88,6 +88,12 @@ public class SpeciesBindings extends AbstractModel {
         }
 
         for (GeneTreeInfo gt : this.geneTrees) {
+            for (int i = 0; i < gt.tree.getExternalNodeCount(); i++) {
+                NodeRef tip = gt.tree.getExternalNode(i);
+                if (gt.tree.getNodeHeight(tip) != 0) {
+                    throw new Error("All taxa in the gene tree must have zero height");
+                }
+            }
             for (int ns = 0; ns < nsp; ++ns) {
                 if (gt.nLineages(ns) == 0) {
                     throw new Error("Every gene tree must contain at least one tip from each species ("

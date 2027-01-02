@@ -27,8 +27,11 @@ package test.dr.evomodel.speciation;
 
 import dr.evolution.io.NewickImporter;
 import dr.evolution.tree.FlexibleTree;
+import dr.evolution.tree.NodeRef;
 import dr.evolution.util.Units;
+import dr.evomodel.birthdeath.BirthDeathLikelihoodGradient;
 import dr.evomodel.birthdeath.EfficientBirthDeathLikelihood;
+import dr.evomodel.birthdeath.EfficientBirthDeathLikelihoodGradient;
 import dr.evomodel.birthdeath.EpisodicBirthDeathSamplingModel;
 import dr.evomodel.tree.DefaultTreeModel;
 import dr.inference.model.Parameter;
@@ -37,6 +40,7 @@ import junit.framework.TestCase;
 /**
  * A change time at which no rate changes must not change the likelihood, conditioned or not,
  * wherever it lies: below the root, or between the root and the origin (issue #1332).
+ * The gradient refuses a tree whose youngest tip is not at height 0.0.
  */
 public class EpisodicBirthDeathSamplingModelTest extends TestCase {
 
@@ -44,7 +48,7 @@ public class EpisodicBirthDeathSamplingModelTest extends TestCase {
     private static final String NEWICK = "((A:1.0,B:0.4):0.5,C:1.5);";
     private static final double ORIGIN = 2.5;
 
-    private static double logL(double[] grid, boolean condition) throws Exception {
+    private static EfficientBirthDeathLikelihood likelihood(double[] grid, boolean condition, double shift) throws Exception {
         int n = grid.length;
         double[] birth = new double[n], death = new double[n], sampling = new double[n],
                 treatment = new double[n], rho = new double[n];
@@ -61,8 +65,19 @@ public class EpisodicBirthDeathSamplingModelTest extends TestCase {
                 condition, n, Double.POSITIVE_INFINITY, Units.Type.YEARS);
         model.setupTimeline(grid);
 
-        FlexibleTree tree = (FlexibleTree) new NewickImporter(NEWICK).importTree(null);
-        return new EfficientBirthDeathLikelihood(new DefaultTreeModel(tree), model, null, "test").getLogLikelihood();
+        FlexibleTree flexTree = (FlexibleTree) new NewickImporter(NEWICK).importTree(null);
+        DefaultTreeModel tree = new DefaultTreeModel(flexTree);
+        if (shift != 0.0) {
+            for (int i = tree.getNodeCount() - 1; i >= 0; --i) { // internal nodes first, so heights stay ordered
+                NodeRef node = tree.getNode(i);
+                tree.setNodeHeight(node, tree.getNodeHeight(node) + shift);
+            }
+        }
+        return new EfficientBirthDeathLikelihood(tree, model, null, "test");
+    }
+
+    private static double logL(double[] grid, boolean condition) throws Exception {
+        return likelihood(grid, condition, 0.0).getLogLikelihood();
     }
 
     private static void checkChangeTimes(boolean condition) throws Exception {
@@ -78,5 +93,21 @@ public class EpisodicBirthDeathSamplingModelTest extends TestCase {
 
     public void testUnconditioned() throws Exception {
         checkChangeTimes(false);
+    }
+
+    public void testGradientRequiresYoungestTipAtZero() throws Exception {
+        double[] grid = new double[]{0.0, 0.8};
+        EfficientBirthDeathLikelihoodGradient gradient = new EfficientBirthDeathLikelihoodGradient(
+                likelihood(grid, true, 0.0), BirthDeathLikelihoodGradient.WrtParameter.BIRTH_RATE);
+        assertEquals(2, gradient.getGradientLogDensity().length);
+
+        EfficientBirthDeathLikelihoodGradient shifted = new EfficientBirthDeathLikelihoodGradient(
+                likelihood(grid, true, 1.0), BirthDeathLikelihoodGradient.WrtParameter.BIRTH_RATE);
+        try {
+            shifted.getGradientLogDensity();
+            fail("expected a RuntimeException for a youngest tip above 0.0");
+        } catch (RuntimeException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("youngest tip"));
+        }
     }
 }

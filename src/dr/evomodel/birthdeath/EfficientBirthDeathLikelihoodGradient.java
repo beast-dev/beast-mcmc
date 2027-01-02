@@ -118,6 +118,7 @@ public class EfficientBirthDeathLikelihoodGradient extends AbstractModel
 
     @Override
     public double[] getGradientLogDensity() {
+        checkStartTime();
         if (wrtParameter == BirthDeathLikelihoodGradient.WrtParameter.NODE_HEIGHT) {
             if (!gradientKnown) {
                 gradient = wrtParameter.getGradientLogDensity(provider, tree);
@@ -130,6 +131,18 @@ public class EfficientBirthDeathLikelihoodGradient extends AbstractModel
             } else {
                 return wrtParameter.filter((double[]) gradientProvider.getTrait(null, null), ((EpisodicBirthDeathSamplingModel) birthDeathModel).numIntervals);
             }
+        }
+    }
+
+    // The gradient assumes the youngest tip is at height 0.0 (EfficientBirthDeathLikelihood moves tips
+    // within its tolerance of 0.0 to exactly 0.0); it is not correct for a tree that starts later
+    private void checkStartTime() {
+        final double startTime = treeIntervals.getStartTime();
+        if (startTime != 0.0) {
+            throw new RuntimeException("The birth-death gradient requires the youngest tip of tree '"
+                    + tree.getId() + "' to be at height 0.0, but it is at height " + startTime
+                    + "; the gradient is not implemented for trees whose youngest tip is above 0.0"
+                    + " (for example when the date of the youngest tip is sampled)");
         }
     }
 

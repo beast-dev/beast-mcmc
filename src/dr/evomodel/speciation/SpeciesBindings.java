@@ -83,6 +83,7 @@ public class SpeciesBindings extends AbstractModel {
 
         for (int i = 0; i < geneTrees.length; i++) {
             final TreeModel t = geneTrees[i];
+            checkTipHeights(t);
             addModel(t);
             this.geneTrees[i] = new GeneTreeInfo(t, popFactors[i]);
         }
@@ -119,6 +120,40 @@ public class SpeciesBindings extends AbstractModel {
         dirty_pp = true;
 
         addStatistic(new SpeciesLimits());
+    }
+
+    /**
+     * A tip of a gene tree is taken to be at height zero if it is within this fraction of the height of the root.
+     * The slack is for rounding only: a newick tree read with usingHeights="true" leaves each tip where the sum
+     * of its branch lengths puts it, which can be a few ulps of the root height away from zero.
+     */
+    public static final double TIP_HEIGHT_TOLERANCE = 1.0E-8;
+
+    /**
+     * @param tree a gene tree
+     * @param tip  an external node of the tree
+     * @return true if the tip is at height zero, to within rounding
+     */
+    public static boolean isAtZeroHeight(Tree tree, NodeRef tip) {
+        return Math.abs(tree.getNodeHeight(tip)) <= TIP_HEIGHT_TOLERANCE * tree.getNodeHeight(tree.getRoot());
+    }
+
+    /**
+     * The multispecies coalescent takes every individual as sampled at the present and does not read the heights
+     * of the tips, so a gene tree with dated tips would be given the density of another model. Refuse it.
+     *
+     * @param tree a gene tree
+     */
+    public static void checkTipHeights(Tree tree) {
+        for (int i = 0; i < tree.getExternalNodeCount(); i++) {
+            final NodeRef tip = tree.getExternalNode(i);
+            if (!isAtZeroHeight(tree, tip)) {
+                throw new Error("Every tip of a gene tree must be at height zero: the multispecies coalescent"
+                        + " does not allow for tips sampled at different times ("
+                        + tree.getId() + "," + tree.getNodeTaxon(tip).getId()
+                        + " is at height " + tree.getNodeHeight(tip) + ")");
+            }
+        }
     }
 
     public int nSpecies() {
@@ -317,7 +352,7 @@ public class SpeciesBindings extends AbstractModel {
 
             if (tree.isExternal(child)) {
                 info[loc].sinfo[i].set(taxon2Species.get(tree.getNodeTaxon(child)));
-                assert tree.getNodeHeight(child) == 0;
+                assert isAtZeroHeight(tree, child);
             } else {
                 final int used = collectCoalInfo(tree, child, newLoc, info);
                 for (int j = 0; j < info[newLoc].sinfo.length; ++j) {

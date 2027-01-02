@@ -31,6 +31,7 @@ import dr.evolution.tree.MutableTree;
 import dr.evolution.tree.NodeRef;
 import dr.evolution.tree.Tree;
 import dr.evolution.util.Taxon;
+import dr.evomodel.speciation.SpeciesBindings;
 import dr.evomodel.tree.TreeModel;
 import dr.evomodel.alloppnet.parsers.MulSpeciesBindingsParser;
 import dr.inference.loggers.LogColumn;
@@ -136,6 +137,7 @@ public class MulSpeciesBindings extends AbstractModel  implements Loggable {
         geneTreeInfos = new GeneTreeInfo[geneTrees.length];
         for (int i = 0; i < geneTrees.length; i++) {
         	final TreeModel gtm = geneTrees[i];
+        	SpeciesBindings.checkTipHeights(gtm);
         	addModel(gtm);
         	geneTreeInfos[i] = new GeneTreeInfo(gtm, popFactors[i]);
         }
@@ -439,7 +441,7 @@ public class MulSpeciesBindings extends AbstractModel  implements Loggable {
 				int spseq = spsq[seqassigns[ti].spIndex][seqassigns[ti].seqIndex];
                 info[loc].sinfo[i].set(spseq);
                 
-                assert tree.getNodeHeight(child) == 0;
+                assert SpeciesBindings.isAtZeroHeight(tree, child);
             } else {
                 final int used = collectCoalInfo(tree, child, seqassigns, newLoc, info);
                 for (int j = 0; j < info[newLoc].sinfo.length; ++j) {

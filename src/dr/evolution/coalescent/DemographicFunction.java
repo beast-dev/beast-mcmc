@@ -181,6 +181,18 @@ public interface DemographicFunction extends UnivariateRealFunction, Units {
 			throw new RuntimeException("not yet implemented!");
 		}
 
+		/**
+		 * For a subclass of a concrete function (ExponentialGrowth, say) that changes the function but has no
+		 * derivative of its own: it overrides the inherited derivative to throw this, so that it does not
+		 * answer with the derivative of its superclass.
+		 *
+		 * @param method the name of the method that is refused
+		 * @return the exception to throw
+		 */
+		protected final RuntimeException notImplemented(String method) {
+			return new RuntimeException(method + " is not yet implemented for " + getClass().getSimpleName());
+		}
+
         /**
          * Returns the integral of 1/N(x) between start and finish, calling either the getAnalyticalIntegral or
          * getNumericalIntegral function as appropriate.

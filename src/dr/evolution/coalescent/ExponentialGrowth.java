@@ -80,7 +80,8 @@ public class ExponentialGrowth extends ConstantPopulation {
     }
 
     /**
-     * Calculates the integral 1/N(x) dx between start and finish.
+     * Calculates the integral 1/N(x) dx between start and finish. This closed form, and the derivatives
+     * below, are for the exponential alone: a subclass that changes getDemographic must override them.
      */
     @Override
     public double getIntegral(double start, double finish) {

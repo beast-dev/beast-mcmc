@@ -228,6 +228,18 @@ public class LogisticGrowth extends ExponentialGrowth {
         return term5 + term2over3;
     }
 
+    // The second derivatives inherited from ExponentialGrowth are those of the exponential alone.
+
+    @Override
+    public double getIntensitySecondDerivative(double finishTime) {
+        throw notImplemented("getIntensitySecondDerivative");
+    }
+
+    @Override
+    public double getLogDemographicSecondDerivative(double finishTime) {
+        throw notImplemented("getLogDemographicSecondDerivative");
+    }
+
     public int getNumArguments() {
         return 3;
     }

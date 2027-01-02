@@ -144,6 +144,37 @@ public class CataclysmicDemographic extends ExponentialGrowth {
 		//throw new UnsupportedOperationException();
 	}
 	
+	/**
+	 * Calculates the integral 1/N(x) dx between start and finish. The closed form inherited from
+	 * ExponentialGrowth is for the exponential alone, so use the intensity of this function.
+	 */
+	@Override
+	public double getIntegral(double start, double finish) {
+		return getIntensity(finish) - getIntensity(start);
+	}
+
+	// The derivatives inherited from ExponentialGrowth are those of the exponential alone.
+
+	@Override
+	public double getIntensityGradient(double finishTime) {
+		throw notImplemented("getIntensityGradient");
+	}
+
+	@Override
+	public double getIntensitySecondDerivative(double finishTime) {
+		throw notImplemented("getIntensitySecondDerivative");
+	}
+
+	@Override
+	public double getLogDemographicGradient(double finishTime) {
+		throw notImplemented("getLogDemographicGradient");
+	}
+
+	@Override
+	public double getLogDemographicSecondDerivative(double finishTime) {
+		throw notImplemented("getLogDemographicSecondDerivative");
+	}
+
 	public int getNumArguments() {
 		return 4;
 	}

@@ -110,6 +110,28 @@ public class Expansion extends ExponentialGrowth {
         return v1;
     }
 
+    // The derivatives inherited from ExponentialGrowth are those of the exponential alone.
+
+    @Override
+    public double getIntensityGradient(double finishTime) {
+        throw notImplemented("getIntensityGradient");
+    }
+
+    @Override
+    public double getIntensitySecondDerivative(double finishTime) {
+        throw notImplemented("getIntensitySecondDerivative");
+    }
+
+    @Override
+    public double getLogDemographicGradient(double finishTime) {
+        throw notImplemented("getLogDemographicGradient");
+    }
+
+    @Override
+    public double getLogDemographicSecondDerivative(double finishTime) {
+        throw notImplemented("getLogDemographicSecondDerivative");
+    }
+
     public int getNumArguments() {
         return 3;
     }

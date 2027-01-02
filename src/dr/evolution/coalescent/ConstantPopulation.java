@@ -76,6 +76,10 @@ public class ConstantPopulation extends DemographicFunction.Abstract
 		return 1.0/getN0();
 	}
 
+	/**
+	 * Calculates the integral 1/N(x) dx between start and finish. This closed form, and getIntensityGradient
+	 * above, are for a constant size alone: a subclass that changes getDemographic must override them.
+	 */
 	@Override
 	public double getIntegral(double start, double finish) {
 		return (finish - start) / getN0();

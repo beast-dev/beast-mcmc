@@ -45,6 +45,7 @@ import org.xml.sax.helpers.DefaultHandler;
 
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class XMLParser {
 
@@ -54,6 +55,10 @@ public class XMLParser {
     public static final String VERSION = "version";
 
     private Vector<Thread> threads = new Vector<Thread>();
+
+    // the first uncaught exception from a thread started by this parser, until it is rethrown
+    private final AtomicReference<Throwable> threadFailure = new AtomicReference<Throwable>();
+
     protected boolean strictXML;
     protected boolean parserWarnings;
 
@@ -410,9 +415,7 @@ public class XMLParser {
                     for (int i = 0; i < xo.getChildCount(); i++) {
                         Object child = xo.getChild(i);
                         if (child instanceof Runnable) {
-                            Thread thread = new Thread((Runnable) child);
-                            thread.start();
-                            threads.add(thread);
+                            startThread((Runnable) child);
                         } else throw new XMLParseException("Concurrent element children must be runnable!");
                     }
                     concurrent = false;
@@ -427,13 +430,14 @@ public class XMLParser {
                     if (obj instanceof Spawnable && !((Spawnable) obj).getSpawnable()) {
                         ((Spawnable) obj).run();
                     } else {
-                        Thread thread = new Thread((Runnable) obj);
-                        thread.start();
-                        threads.add(thread);
-                        waitForThread(thread);
+                        waitForThread(startThread((Runnable) obj));
                     }
                 }
                 threads.removeAllElements();
+
+                // a runnable that died with an exception stops the parse, as it would if
+                // it had been run in this thread
+                rethrowThreadFailure();
             }
 
             return xo;
@@ -715,6 +719,29 @@ public class XMLParser {
 
     }
 
+    /**
+     * Starts a thread for a runnable element, keeping the exception if it dies with one (see
+     * {@link #rethrowThreadFailure}).
+     */
+    private Thread startThread(Runnable runnable) {
+        Thread thread = new Thread(runnable);
+        thread.setUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread t, Throwable e) {
+                threadFailure.compareAndSet(null, e);
+
+                // a handler set for the whole application still sees the exception
+                Thread.UncaughtExceptionHandler handler = Thread.getDefaultUncaughtExceptionHandler();
+                if (handler != null) {
+                    handler.uncaughtException(t, e);
+                }
+            }
+        });
+        thread.start();
+        threads.add(thread);
+        return thread;
+    }
+
     private void waitForThread(Thread thread) {
         // wait doggedly for thread to die
         while (thread.isAlive()) {
@@ -723,6 +750,20 @@ public class XMLParser {
             } catch (InterruptedException ie) {
                 // DO NOTHING
             }
+        }
+    }
+
+    /**
+     * Throws, in the parsing thread, the first exception that a thread started by this parser
+     * died with. Without this the parse would carry on as if the runnable had finished.
+     */
+    private void rethrowThreadFailure() {
+        Throwable failure = threadFailure.getAndSet(null);
+        if (failure instanceof RuntimeException) {
+            throw (RuntimeException) failure;
+        } else if (failure != null) {
+            // an Error is wrapped so that it is reported and handled like any other failure
+            throw new RuntimeException(failure);
         }
     }
 

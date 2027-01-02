@@ -398,9 +398,10 @@ public class EpisodicBirthDeathSamplingModel extends BirthDeathModel implements 
 
             double segmentIntervalEnd = modelBreakPoints[model];
 
+            // processOrigin() has already moved the model values to the epoch of the origin;
+            // only find that epoch here, as stepping the values again would start from the wrong epoch
             while (origin >= segmentIntervalEnd) { // TODO Maybe it's >= ?
                 ++model;
-                updateLikelihoodModelValues(model);
                 segmentIntervalEnd = modelBreakPoints[model];
             }
 
@@ -1134,10 +1135,11 @@ public class EpisodicBirthDeathSamplingModel extends BirthDeathModel implements 
             double intervalStart = model > 0? modelBreakPoints[model-1]:0;
             double segmentIntervalEnd = modelBreakPoints[model];
 
+            // processGradientOrigin() has already moved the model values to the epoch of the origin;
+            // only find that epoch here, as stepping the values again would start from the wrong epoch
             while (origin >= segmentIntervalEnd) { // TODO Maybe it's >= ?
                 intervalStart = segmentIntervalEnd;
                 ++model;
-                updateGradientModelValues(model);
                 segmentIntervalEnd = modelBreakPoints[model];
             }
             double eAt_Origin = Math.exp(A * (origin - intervalStart));
